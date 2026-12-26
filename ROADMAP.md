@@ -214,7 +214,7 @@ Branch `claude/round-7-real-glass-ux`. Independent audit against a **new referen
 - **Third-party services on the critical path:** OpenFreeMap (tiles) and Photon (geocoding). Both keyless, both run by others; swappable in one place each. If either degrades, maps or search go with it.
 - **Open:** the backend is not deployed, so only devices on this machine's LAN can use the app. `server/render.yaml` is ready; deploying needs a Render account.
 - Free-tier deployment caveats that will affect testers: the service sleeps after ~15 min idle (~50s cold start, which looks like a timeout in the app), and free Postgres expires after 30 days.
-- **No migration tooling.** `create_all` only creates missing tables; it never adds a column to an existing one. After a schema change run `python seed_demo.py --reset`.
+- ~~**No migration tooling.**~~ Resolved by CLU-35: Alembic migrations run at server start and keep existing data. See TESTING.md, "Changing the schema".
 - **Third-party free services now on the critical path.** OpenFreeMap serves map tiles and Photon serves geocoding; both are free, keyless and run by others. If either degrades, maps or search go with it. Both are swappable in one place (`MAP_STYLE_URL` in `app/src/components/MapCanvas.tsx`, `PHOTON_URL` in `server/app/routers/places.py`).
 - Phase 3's scope risk resolved without a size surprise — the actual incident was the CLU-16/CLU-17 file collision (see above), not a Phase 3 scope blowup.
 - `expo-notifications` is permanently broken on Expo Go/Android (Expo's own intentional design, SDK 53+) — testing must go through an EAS dev-client build from here on, not Expo Go.

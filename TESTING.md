@@ -94,9 +94,29 @@ exercise the populated paths instead, load the demo dataset:
 cd server && python seed_demo.py --reset
 ```
 
-`--reset` drops and recreates the tables. Needed after any schema change:
-`create_all` only creates missing *tables*, never adds a column to an existing
-one — there is no migration tooling in this project yet.
+`--reset` wipes whatever is there first. A schema change does not need it:
+pending migrations run whenever the server starts, and existing data is kept.
+
+### Changing the schema
+
+After editing `server/app/models.py`:
+
+```bash
+cd server
+python -m alembic upgrade head
+python -m alembic revision --autogenerate -m "add trip notes"
+```
+
+Read the generated file in `migrations/versions/` before committing it.
+Autogenerate sees a renamed column as a drop plus an add, which loses its data,
+and a new required column needs a `server_default` for the rows already there.
+`tests/test_migrations.py` fails if a model changes without a migration. To run
+it against Postgres, which is what a deploy uses, point `TEST_POSTGRES_URL` at
+an empty database.
+
+A database from before migrations existed is adopted as it is. If it is too old
+to match the first migration, the server refuses to start and says what is
+missing, rather than guessing.
 
 To wipe data without the command line, use the ⚙️ button on Home →
 **Start fresh**.

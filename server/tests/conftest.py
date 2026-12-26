@@ -1,3 +1,12 @@
+import os
+import tempfile
+
+# Starting the app migrates whatever DATABASE_URL points at. Aim that at a
+# throwaway file before the app is imported, so a test run never touches the
+# developer's own stepout.db.
+_scratch = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = f"sqlite:///{_scratch.name}/startup.db"
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
