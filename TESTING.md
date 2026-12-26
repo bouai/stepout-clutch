@@ -41,11 +41,27 @@ notifications, maps, async-storage, safe-area) are mocked in `jest.setup.js`.
 `fetch` is stubbed per test via `stubFetch` in `src/test-utils.tsx` and fails
 loudly if a test forgets to register a route.
 
-Note: RNTL v14's `render` is **async**. Always `await` it:
+Note: RNTL v14's `render` and `fireEvent` are both **async**. Always `await`
+them; an un-awaited `fireEvent` lets its state updates land outside `act()`:
 
 ```ts
 const view = await renderWithProviders(<HomeScreen />);
+await fireEvent.press(view.getByTestId('home-settings-button'));
 ```
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request to `main` and every push
+to `main`, as three jobs:
+
+| Job | Runs |
+|---|---|
+| `backend` | `python -m pytest -q` in `server/` (Python 3.12) |
+| `frontend-types` | `npx tsc --noEmit` in `app/` (Node 22) |
+| `frontend-tests` | `npx jest --ci` in `app/` (Node 22) |
+
+All three must be green before a PR is merged. CI covers the first two layers
+only; the device layer below is still a manual checkpoint.
 
 ## Layer 3 — Device
 
@@ -78,9 +94,29 @@ exercise the populated paths instead, load the demo dataset:
 cd server && python seed_demo.py --reset
 ```
 
-`--reset` drops and recreates the tables. Needed after any schema change:
-`create_all` only creates missing *tables*, never adds a column to an existing
-one — there is no migration tooling in this project yet.
+`--reset` wipes whatever is there first. A schema change does not need it:
+pending migrations run whenever the server starts, and existing data is kept.
+
+### Changing the schema
+
+After editing `server/app/models.py`:
+
+```bash
+cd server
+python -m alembic upgrade head
+python -m alembic revision --autogenerate -m "add trip notes"
+```
+
+Read the generated file in `migrations/versions/` before committing it.
+Autogenerate sees a renamed column as a drop plus an add, which loses its data,
+and a new required column needs a `server_default` for the rows already there.
+`tests/test_migrations.py` fails if a model changes without a migration. To run
+it against Postgres, which is what a deploy uses, point `TEST_POSTGRES_URL` at
+an empty database.
+
+A database from before migrations existed is adopted as it is. If it is too old
+to match the first migration, the server refuses to start and says what is
+missing, rather than guessing.
 
 To wipe data without the command line, use the ⚙️ button on Home →
 **Start fresh**.
@@ -123,7 +159,8 @@ dense, **Lisbon** nearly empty, one inventory item belonging to no trip — so
 switching trips visibly changes every card.
 
 **Onboarding** — needs a fresh install, or clear app data first.
-- [ ] Welcome → Enable Location → Enable Notifications, dots track the step
+- [ ] Welcome → first trip → packing list → place → done, dots track the step
+- [ ] Finishing hides the tab tips; choosing Skip setup leaves them showing
 - [ ] Permission prompts appear and both grants are accepted
 - [ ] Finishing lands on Home
 - [ ] Force-quit and relaunch → onboarding does **not** reappear
@@ -132,9 +169,9 @@ switching trips visibly changes every card.
 - [ ] Every screen scrolls; the last card is fully reachable
 - [ ] Nothing hides behind the floating nav
 - [ ] The nav clears the gesture bar / on-screen buttons
-- [ ] Status bar icons are legible against the coral gradient
+- [ ] Status bar icons are legible against the dark background
 - [ ] No white system header above any screen
-- [ ] Pull-to-refresh works on Home, Plan and Pack
+- [ ] Pull-to-refresh works on Home, Get ready and Inventory
 
 **Settings**
 - [ ] ⚙️ on Home opens the sheet and shows the server URL
@@ -152,14 +189,16 @@ switching trips visibly changes every card.
 
 **Home**
 - [ ] Weather shows Tokyo's, not the device's, when Tokyo is selected
-- [ ] Progress rings match the Plan and Pack tabs
+- [ ] The ring's count matches the Get ready tab, and a tick there shows on Home
 - [ ] Up Next shows the nearest destination with a plausible distance
 - [ ] Latest Alert reads **"12m ago"**, not several hours — this is the UTC fix
 - [ ] Latest Alert changes with the selected trip
 
-**Plan / Pack**
+**Get ready / Inventory**
 - [ ] Toggle, edit-by-tap, add and delete all work
-- [ ] Checking a linked item updates the 📦 badge
+- [ ] On a rainy trip, the umbrella appears once, tagged "Today"
+- [ ] A commute's list starts unticked each morning, to-dos and packing both
+- [ ] Inventory lists each thing once; "Add" puts it on the selected trip
 - [ ] A failed write shows a row error and rolls back (test with the server stopped)
 
 **Go / Track** — the physical layer.

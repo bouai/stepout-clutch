@@ -1,6 +1,6 @@
 import { useFocusEffect } from '@react-navigation/native';
 import * as Location from 'expo-location';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import GlassCard from '../components/GlassCard';
@@ -10,8 +10,9 @@ import ScreenContainer from '../components/ScreenContainer';
 import SettingsSheet from '../components/SettingsSheet';
 import TripSwitcher from '../components/TripSwitcher';
 import { SectionLabel } from '../components/ui';
-import { apiRequest, describeError } from '../api';
+import { apiRequest } from '../api';
 import { useTripContext } from '../context/TripContext';
+import { useCachedResource } from '../hooks/useCachedResource';
 import type {
   ChecklistItem,
   Distance,
@@ -22,16 +23,20 @@ import type {
   Weather,
 } from '../types/models';
 import { colors, radius, spacing } from '../theme';
+import { buildReadyList } from '../utils/readyList';
 import { formatRelativeTime } from '../utils/time';
 
 const DEFAULT_LATITUDE = 28.6139;
 const DEFAULT_LONGITUDE = 77.209;
 const LOCATION_TIMEOUT_MS = 8000;
 
-type WeatherStatus = 'loading' | 'ready' | 'unavailable';
-type ProgressStatus = 'loading' | 'ready';
-type NearestStatus = 'loading' | 'ready' | 'empty' | 'error';
-type AlertStatus = 'loading' | 'ready' | 'empty' | 'error';
+/** How many unfinished things Home names before it just counts the rest. */
+const MAX_REMAINING_SHOWN = 6;
+
+interface HomeWeather {
+  report: Weather;
+  usedDefaultLocation: boolean;
+}
 
 interface NearestDestination {
   destination: SavedDestination;
@@ -109,205 +114,131 @@ async function resolveCoordinates(): Promise<{
 }
 
 export default function HomeScreen() {
-  const { trips, currentTripId, refreshTrips } = useTripContext();
+  const { trips, currentTripId, refreshTrips, maybeResetChecklist } = useTripContext();
   const currentTrip = trips.find((trip) => trip.id === currentTripId) ?? null;
-
-  const [weather, setWeather] = useState<Weather | null>(null);
-  const [weatherStatus, setWeatherStatus] = useState<WeatherStatus>('loading');
-  const [weatherError, setWeatherError] = useState<string | null>(null);
-  const [usedDefaultLocation, setUsedDefaultLocation] = useState(false);
-
-  const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>([]);
-  const [checklistStatus, setChecklistStatus] = useState<ProgressStatus>('loading');
-
-  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
-  const [inventoryStatus, setInventoryStatus] = useState<ProgressStatus>('loading');
-
-  const [nearest, setNearest] = useState<NearestDestination | null>(null);
-  const [nearestStatus, setNearestStatus] = useState<NearestStatus>('loading');
-
-  const [latestAlert, setLatestAlert] = useState<LatestAlert | null>(null);
-  const [alertStatus, setAlertStatus] = useState<AlertStatus>('loading');
-
   const [refreshing, setRefreshing] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
 
+  const scope = currentTripId ?? 'all';
   const tripQuery = currentTripId !== null ? `?tripId=${currentTripId}` : '';
+  const tripLatitude = currentTrip?.latitude ?? null;
+  const tripLongitude = currentTrip?.longitude ?? null;
 
-  const loadDashboard = useCallback(
-    async (isCancelled: () => boolean) => {
-      setWeatherStatus('loading');
-      setChecklistStatus('loading');
-      setInventoryStatus('loading');
-      setNearestStatus('loading');
-      setAlertStatus('loading');
+  // Only weather (without trip coordinates) and "up next" need the device
+  // position. Resolve it lazily and at most once per visit, so the readiness
+  // and alert cards load immediately instead of waiting on a GPS fix.
+  const device = useRef<ReturnType<typeof resolveCoordinates> | null>(null);
+  const getDevice = useCallback(() => (device.current ??= resolveCoordinates()), []);
 
-      // Only weather (without trip coordinates) and "up next" need the device
-      // position. Resolve it lazily and at most once, so the checklist, packing
-      // and alert cards load immediately instead of waiting on a GPS fix.
-      let devicePromise: ReturnType<typeof resolveCoordinates> | null = null;
-      const getDevice = () => (devicePromise ??= resolveCoordinates());
+  const loadWeather = useCallback(async (): Promise<HomeWeather> => {
+    const position =
+      tripLatitude !== null && tripLongitude !== null
+        ? { latitude: tripLatitude, longitude: tripLongitude, usedDefault: false }
+        : await getDevice();
+    const report = await apiRequest<Weather>('/weather', {
+      query: { lat: position.latitude, lon: position.longitude },
+    });
+    return { report, usedDefaultLocation: position.usedDefault };
+  }, [tripLatitude, tripLongitude, getDevice]);
 
-      const hasTripCoords =
-        currentTrip?.latitude != null && currentTrip?.longitude != null;
+  const loadNearest = useCallback(async (): Promise<NearestDestination | null> => {
+    const destinations = await apiRequest<SavedDestination[]>(`/saved-destinations${tripQuery}`);
+    if (destinations.length === 0) return null;
+    const position = await getDevice();
+    const withDistances = await Promise.all(
+      destinations.map(async (destination) => ({
+        destination,
+        distance: await apiRequest<Distance>(`/saved-destinations/${destination.id}/distance`, {
+          query: { lat: position.latitude, lon: position.longitude },
+        }),
+      }))
+    );
+    return withDistances.sort((a, b) => a.distance.distanceKm - b.distance.distanceKm)[0];
+  }, [tripQuery, getDevice]);
 
-      async function loadWeather() {
-        try {
-          let lat: number;
-          let lon: number;
-          if (hasTripCoords) {
-            lat = currentTrip!.latitude!;
-            lon = currentTrip!.longitude!;
-            setUsedDefaultLocation(false);
-          } else {
-            const device = await getDevice();
-            if (isCancelled()) return;
-            lat = device.latitude;
-            lon = device.longitude;
-            setUsedDefaultLocation(device.usedDefault);
-          }
-          const data = await apiRequest<Weather>('/weather', {
-            query: { lat, lon },
-          });
-          if (!isCancelled()) {
-            setWeather(data);
-            setWeatherStatus('ready');
-          }
-        } catch (error) {
-          if (!isCancelled()) {
-            setWeatherError(describeError(error));
-            setWeatherStatus('unavailable');
-          }
-        }
-      }
+  const loadLatestAlert = useCallback(async (): Promise<LatestAlert | null> => {
+    const [event] = await apiRequest<GeofenceEvent[]>('/geofence-events', {
+      query: { limit: 1, tripId: currentTripId },
+    });
+    if (!event) return null;
+    try {
+      const trigger = await apiRequest<GeofenceTrigger>(`/geofence-triggers/${event.triggerId}`);
+      return { event, triggerLabel: trigger.label };
+    } catch {
+      return { event, triggerLabel: 'Unknown location' };
+    }
+  }, [currentTripId]);
 
-      async function loadChecklist() {
-        try {
-          const data = await apiRequest<ChecklistItem[]>(`/checklist-items${tripQuery}`);
-          if (!isCancelled()) setChecklistItems(data);
-        } catch {
-          if (!isCancelled()) setChecklistItems([]);
-        } finally {
-          if (!isCancelled()) setChecklistStatus('ready');
-        }
-      }
-
-      async function loadInventory() {
-        try {
-          const data = await apiRequest<InventoryItem[]>(`/inventory-items${tripQuery}`);
-          if (!isCancelled()) setInventoryItems(data);
-        } catch {
-          if (!isCancelled()) setInventoryItems([]);
-        } finally {
-          if (!isCancelled()) setInventoryStatus('ready');
-        }
-      }
-
-      async function loadNearest() {
-        try {
-          const destinations = await apiRequest<SavedDestination[]>(
-            `/saved-destinations${tripQuery}`
-          );
-          if (destinations.length === 0) {
-            if (!isCancelled()) {
-              setNearest(null);
-              setNearestStatus('empty');
-            }
-            return;
-          }
-          const device = await getDevice();
-          if (isCancelled()) return;
-          const withDistances = await Promise.all(
-            destinations.map(async (destination) => {
-              const distance = await apiRequest<Distance>(
-                `/saved-destinations/${destination.id}/distance`,
-                { query: { lat: device.latitude, lon: device.longitude } }
-              );
-              return { destination, distance };
-            })
-          );
-          withDistances.sort((a, b) => a.distance.distanceKm - b.distance.distanceKm);
-          if (!isCancelled()) {
-            setNearest(withDistances[0]);
-            setNearestStatus('ready');
-          }
-        } catch {
-          if (!isCancelled()) {
-            setNearest(null);
-            setNearestStatus('error');
-          }
-        }
-      }
-
-      async function loadLatestAlert() {
-        try {
-          const events = await apiRequest<GeofenceEvent[]>('/geofence-events', {
-            query: { limit: 1, tripId: currentTripId },
-          });
-          if (events.length === 0) {
-            if (!isCancelled()) {
-              setLatestAlert(null);
-              setAlertStatus('empty');
-            }
-            return;
-          }
-          const [event] = events;
-          let triggerLabel = 'Unknown location';
-          try {
-            const trigger = await apiRequest<GeofenceTrigger>(
-              `/geofence-triggers/${event.triggerId}`
-            );
-            triggerLabel = trigger.label;
-          } catch {
-            // Keep the fallback label.
-          }
-          if (!isCancelled()) {
-            setLatestAlert({ event, triggerLabel });
-            setAlertStatus('ready');
-          }
-        } catch {
-          if (!isCancelled()) {
-            setLatestAlert(null);
-            setAlertStatus('error');
-          }
-        }
-      }
-
-      await Promise.all([
-        loadWeather(),
-        loadChecklist(),
-        loadInventory(),
-        loadNearest(),
-        loadLatestAlert(),
-      ]);
-    },
-    [currentTripId, currentTrip?.latitude, currentTrip?.longitude, tripQuery]
+  // Checklist and inventory share their cache keys with Get ready, so a tick
+  // there is already here on the way back.
+  const checklist = useCachedResource<ChecklistItem[]>(
+    `checklist:${scope}`,
+    `/checklist-items${tripQuery}`
   );
+  const inventory = useCachedResource<InventoryItem[]>(
+    `inventory:${scope}`,
+    `/inventory-items${tripQuery}`
+  );
+  const weatherCard = useCachedResource<HomeWeather>(
+    `home-weather:${tripLatitude !== null ? `${tripLatitude},${tripLongitude}` : 'device'}`,
+    loadWeather
+  );
+  const nearestCard = useCachedResource<NearestDestination | null>(
+    `home-nearest:${scope}`,
+    loadNearest
+  );
+  const alertCard = useCachedResource<LatestAlert | null>(`home-alert:${scope}`, loadLatestAlert);
+
+  const refetchChecklist = checklist.refetch;
+  const refetchInventory = inventory.refetch;
+  const refreshList = useCallback(async () => {
+    // A commute's list starts over each day. Without this, the first look at
+    // Home in the morning would still say yesterday's list was done.
+    if (currentTripId !== null) await maybeResetChecklist(currentTripId);
+    await Promise.all([refetchChecklist(), refetchInventory()]);
+  }, [currentTripId, maybeResetChecklist, refetchChecklist, refetchInventory]);
+
+  const refreshAround = async () => {
+    device.current = null;
+    await Promise.all([weatherCard.refetch(), nearestCard.refetch(), alertCard.refetch()]);
+  };
+  const latestRefreshAround = useRef(refreshAround);
+  useEffect(() => {
+    latestRefreshAround.current = refreshAround;
+  });
 
   useFocusEffect(
     useCallback(() => {
-      let cancelled = false;
-      loadDashboard(() => cancelled);
-      return () => {
-        cancelled = true;
-      };
-    }, [loadDashboard])
+      refreshList();
+    }, [refreshList])
+  );
+
+  // The cards already load themselves on mount and when the trip changes, so
+  // this only covers coming back to the tab.
+  const visited = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (visited.current) latestRefreshAround.current();
+      visited.current = true;
+    }, [])
   );
 
   async function handleRefresh() {
     setRefreshing(true);
-    await loadDashboard(() => false);
+    await Promise.all([refreshList(), refreshAround()]);
     setRefreshing(false);
   }
 
-  const checkedCount = checklistItems.filter((item) => item.isChecked).length;
-  const packedCount = inventoryItems.filter((item) => item.isPacked).length;
-  const unpackedItems = inventoryItems.filter((item) => !item.isPacked);
+  const weather = weatherCard.data?.report;
+  const nearest = nearestCard.data;
+  const latestAlert = alertCard.data;
 
-  const totalItems = checklistItems.length + inventoryItems.length;
-  const doneItems = checkedCount + packedCount;
-  const readyPercent = totalItems > 0 ? Math.round((doneItems / totalItems) * 100) : 0;
-  const progressLoading = checklistStatus === 'loading' || inventoryStatus === 'loading';
+  const rows = buildReadyList(checklist.data ?? [], inventory.data ?? []);
+  const doneItems = rows.filter((row) => row.done).length;
+  const remaining = rows.filter((row) => !row.done);
+  const readyPercent = rows.length > 0 ? Math.round((doneItems / rows.length) * 100) : 0;
+  const listFailed = checklist.status === 'error' || inventory.status === 'error';
+  const listLoading = checklist.status === 'loading' || inventory.status === 'loading';
 
   return (
     <ScreenContainer
@@ -341,15 +272,11 @@ export default function HomeScreen() {
 
       <TripSwitcher />
 
-      <GuidanceCard
-        id="home"
-        title="Your command center"
-        body="Home shows your next trip, the weather where you're headed, and how ready you are — so you can see everything at a glance before you leave."
-      />
+      <GuidanceCard id="home" text="Your next trip, its weather and how ready you are, at a glance." />
 
       <GlassCard style={styles.weatherCard} tone="hero">
-        {weatherStatus === 'loading' && <ActivityIndicator color={colors.accent} />}
-        {weatherStatus === 'ready' && weather && (
+        {weatherCard.status === 'loading' && <ActivityIndicator color={colors.accent} />}
+        {weatherCard.status === 'ready' && weather && (
           <>
             <Text style={styles.weatherPlace}>
               {currentTrip?.name ?? 'Your location'}
@@ -375,28 +302,32 @@ export default function HomeScreen() {
             <Text style={styles.weatherCondition}>
               {CONDITION_COPY[weather.condition] ?? weather.condition}
             </Text>
-            {usedDefaultLocation && (
+            {weatherCard.data?.usedDefaultLocation && (
               <Text style={styles.note}>Using default location</Text>
             )}
           </>
         )}
-        {weatherStatus === 'unavailable' && (
+        {weatherCard.status === 'error' && (
           <Text style={styles.weatherError} testID="home-weather-unavailable">
-            {weatherError ?? 'Weather unavailable'}
+            {weatherCard.error ?? 'Weather unavailable'}
           </Text>
         )}
       </GlassCard>
 
       <GlassCard style={styles.readyCard} testID="home-ready" tone="hero">
-        {progressLoading ? (
+        {listFailed ? (
+          <Text style={styles.rowMuted} testID="home-ready-error">
+            Could not load your list. Pull down to try again.
+          </Text>
+        ) : listLoading ? (
           <ActivityIndicator color={colors.accent} />
-        ) : totalItems === 0 ? (
+        ) : rows.length === 0 ? (
           <View style={styles.readyEmptyWrap}>
             <Text style={styles.readyEmptyTitle} testID="home-ready-empty">
               Nothing to prepare yet
             </Text>
             <Text style={styles.readyEmptyBody}>
-              Create a trip and StepOut builds your checklist, packing list and alerts.
+              Create a trip and StepOut builds your list and alerts.
             </Text>
           </View>
         ) : (
@@ -405,7 +336,7 @@ export default function HomeScreen() {
               <ProgressRing
                 label=""
                 completed={doneItems}
-                total={totalItems}
+                total={rows.length}
                 size={92}
                 strokeWidth={9}
                 centerLabel={`${readyPercent}%`}
@@ -416,21 +347,23 @@ export default function HomeScreen() {
                 <Text style={styles.readyHeadline} testID="home-ready-headline">
                   {readyPercent === 100 ? "You're all set 🎉" : 'Ready to go?'}
                 </Text>
-                <Text style={styles.readySubStat} testID="home-checklist-count">
-                  ✓ Checklist {checkedCount}/{checklistItems.length}
-                </Text>
-                <Text style={styles.readySubStat} testID="home-packing-count">
-                  🎒 Packing {packedCount}/{inventoryItems.length}
+                <Text style={styles.readySubStat} testID="home-ready-count">
+                  {`${doneItems} of ${rows.length} ready`}
                 </Text>
               </View>
             </View>
-            {unpackedItems.length > 0 && (
+            {remaining.length > 0 && (
               <View style={styles.stillNeed} testID="home-readiness">
                 <Text style={styles.stillNeedLabel} testID="home-readiness-summary">
-                  Still need ({unpackedItems.length}):
+                  Still to go ({remaining.length}):
                 </Text>
                 <Text style={styles.stillNeedItems} testID="home-readiness-items">
-                  {unpackedItems.map((item) => item.name).join(', ')}
+                  {remaining
+                    .slice(0, MAX_REMAINING_SHOWN)
+                    .map((row) => row.label)
+                    .join(', ')}
+                  {remaining.length > MAX_REMAINING_SHOWN &&
+                    ` +${remaining.length - MAX_REMAINING_SHOWN} more`}
                 </Text>
               </View>
             )}
@@ -440,18 +373,18 @@ export default function HomeScreen() {
 
       <SectionLabel>Up next</SectionLabel>
       <GlassCard style={styles.rowCard}>
-        {nearestStatus === 'loading' && <ActivityIndicator color={colors.accent} />}
-        {nearestStatus === 'empty' && (
+        {nearestCard.status === 'loading' && <ActivityIndicator color={colors.accent} />}
+        {nearestCard.status === 'ready' && !nearest && (
           <Text style={styles.rowMuted} testID="home-up-next-empty">
             No saved places yet — add one on the Map tab to get arrival alerts.
           </Text>
         )}
-        {nearestStatus === 'error' && (
+        {nearestCard.status === 'error' && (
           <Text style={styles.rowMuted} testID="home-up-next-error">
             Could not load destinations
           </Text>
         )}
-        {nearestStatus === 'ready' && nearest && (
+        {nearestCard.status === 'ready' && nearest && (
           <View style={styles.rowContent}>
             <Text style={styles.rowIcon}>📍</Text>
             <View style={styles.rowText}>
@@ -467,18 +400,18 @@ export default function HomeScreen() {
 
       <SectionLabel>Latest alert</SectionLabel>
       <GlassCard style={styles.rowCard}>
-        {alertStatus === 'loading' && <ActivityIndicator color={colors.accent} />}
-        {alertStatus === 'error' && (
+        {alertCard.status === 'loading' && <ActivityIndicator color={colors.accent} />}
+        {alertCard.status === 'error' && (
           <Text style={styles.rowMuted} testID="home-latest-alert-error">
             Could not load alerts
           </Text>
         )}
-        {alertStatus === 'empty' && (
+        {alertCard.status === 'ready' && !latestAlert && (
           <Text style={styles.rowMuted} testID="home-latest-alert-empty">
             No alerts yet
           </Text>
         )}
-        {alertStatus === 'ready' && latestAlert && (
+        {alertCard.status === 'ready' && latestAlert && (
           <View style={styles.rowContent}>
             <Text style={styles.rowIcon}>🔔</Text>
             <View style={styles.rowText}>

@@ -44,7 +44,6 @@ INV = InventoryCategory
 TEMPLATES: dict[TripType, TripTemplate] = {
     TripType.COMMUTE: TripTemplate(
         checklist=[
-            ChecklistSeed("Grab office badge", CL.DOCUMENTS),
             ChecklistSeed("Charge laptop overnight", CL.ROUTINE),
             ChecklistSeed("Check first meeting time", CL.ROUTINE),
         ],
@@ -75,7 +74,6 @@ TEMPLATES: dict[TripType, TripTemplate] = {
         checklist=[
             ChecklistSeed("Confirm accommodation", CL.DOCUMENTS),
             ChecklistSeed("Set out-of-office", CL.ROUTINE),
-            ChecklistSeed("Pack toiletries", CL.ROUTINE),
         ],
         inventory=[
             InventorySeed("Change of clothes", INV.OTHER),
@@ -134,6 +132,9 @@ TEMPLATES: dict[TripType, TripTemplate] = {
 class WeatherSeed:
     checklist: ChecklistSeed
     inventory: InventorySeed
+    # Whether both describe the same thing, in which case they are linked and
+    # the app shows them as one row.
+    linked: bool = True
 
 
 # Extra items layered on when the destination's forecast warrants them. The
@@ -150,6 +151,7 @@ WEATHER_ADDITIONS: dict[ChecklistWeatherCondition, WeatherSeed] = {
     ChecklistWeatherCondition.EXTREME_HEAT: WeatherSeed(
         ChecklistSeed("Carry extra water — hot day", CL.WEATHER),
         InventorySeed("Sunscreen", INV.WEATHER_GEAR),
+        linked=False,
     ),
     ChecklistWeatherCondition.EXTREME_COLD: WeatherSeed(
         ChecklistSeed("Bundle up — very cold", CL.WEATHER),

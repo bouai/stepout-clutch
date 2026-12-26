@@ -2,7 +2,7 @@
 
 Living progress-context doc. Update this whenever a phase completes or scope changes — this is the file a fresh session should read first to know where things stand.
 
-_Updated: 2026-10-17 — Phases 12–13 merged to `main` via PR #21 (2026-09-04). Phase 12's `expo-blur` glass was removed in the final Round 7 commit (BlurView crashed the existing dev client), so current `main` is JS-only on top of the Phase 8 dev client and needs no native rebuild. Phases 9–13 still await a device pass (CLU-29). Linear is back in sync: StepOut project, Phases 7–13 backfilled as CLU-21 to CLU-27, next round queued as CLU-28 to CLU-36. Live status, screenshots and next steps: [dashboard/index.html](dashboard/index.html)._
+_Updated: 2026-12-26 — Phase 14 code complete in PR #23. Phases 9–14 still await a device pass (CLU-29), and deploying (CLU-34) needs the owner's accounts; nothing else is open. `main` and PR #23 are JS-only on top of the Phase 8 dev client, so no native rebuild is expected. Live status and screenshots: [dashboard/index.html](dashboard/index.html)._
 
 ## Status legend
 `[x]` done · `[~]` in progress · `[ ]` not started
@@ -201,6 +201,17 @@ Branch `claude/round-7-real-glass-ux`. Independent audit against a **new referen
 
 **Gates:** 119 frontend tests green (updated for renamed nav labels, welcome-first login, new inventory row format), `tsc --noEmit` clean. No backend or data-model changes. Metro reload only; `expo-blur`/native still need a dev-client rebuild for the device pass.
 
+## Phase 14 — One list, instant tabs, icons, migrations, CI `[x]` code complete (2026-12-26), device pass pending
+
+[PR #22](https://github.com/bouai/stepout-clutch/pull/22) (CLU-28, merged) and [PR #23](https://github.com/bouai/stepout-clutch/pull/23) (the rest).
+
+- **CLU-30 — one "Get ready" list.** Planner became Get ready: to-dos and things to pack together, one count, shared with Home. Inventory is the library of things you own, grouped by name across trips. No schema change; `app/src/utils/readyList.ts` does the merging. The daily commute reset now unpacks as well as unticks.
+- **CLU-31 — lighter tips.** One line each, and hidden for anyone who finishes guided setup.
+- **CLU-32 — icons and layout.** SVG tab icons, icons per item, and maps that shrink so the card below stays clear of the nav.
+- **CLU-33 — caching.** Home and Live show what they last knew and refresh behind it.
+- **CLU-35 — migrations.** Alembic runs at server start and keeps existing data.
+- **CLU-36 — hygiene.** No act() warnings, `expo-blur` removed, CI on every PR.
+
 ## Next up
 
 - ~~**EAS dev-client rebuild** with `expo-blur` included.~~ No longer needed: the final Round 7 commit dropped `BlurView`, so `main` runs on the existing dev client (confirm with `eas build:list`).
@@ -214,7 +225,7 @@ Branch `claude/round-7-real-glass-ux`. Independent audit against a **new referen
 - **Third-party services on the critical path:** OpenFreeMap (tiles) and Photon (geocoding). Both keyless, both run by others; swappable in one place each. If either degrades, maps or search go with it.
 - **Open:** the backend is not deployed, so only devices on this machine's LAN can use the app. `server/render.yaml` is ready; deploying needs a Render account.
 - Free-tier deployment caveats that will affect testers: the service sleeps after ~15 min idle (~50s cold start, which looks like a timeout in the app), and free Postgres expires after 30 days.
-- **No migration tooling.** `create_all` only creates missing tables; it never adds a column to an existing one. After a schema change run `python seed_demo.py --reset`.
+- ~~**No migration tooling.**~~ Resolved by CLU-35: Alembic migrations run at server start and keep existing data. See TESTING.md, "Changing the schema".
 - **Third-party free services now on the critical path.** OpenFreeMap serves map tiles and Photon serves geocoding; both are free, keyless and run by others. If either degrades, maps or search go with it. Both are swappable in one place (`MAP_STYLE_URL` in `app/src/components/MapCanvas.tsx`, `PHOTON_URL` in `server/app/routers/places.py`).
 - Phase 3's scope risk resolved without a size surprise — the actual incident was the CLU-16/CLU-17 file collision (see above), not a Phase 3 scope blowup.
 - `expo-notifications` is permanently broken on Expo Go/Android (Expo's own intentional design, SDK 53+) — testing must go through an EAS dev-client build from here on, not Expo Go.

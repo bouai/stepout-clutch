@@ -90,6 +90,11 @@ def delete_inventory_item(
     if item is None:
         raise HTTPException(status_code=404, detail="Inventory item not found")
 
+    # Unlink first: Postgres refuses to delete a row something still points at.
+    db.query(models.ChecklistItem).filter(
+        models.ChecklistItem.inventory_item_id == item.id
+    ).update({models.ChecklistItem.inventory_item_id: None}, synchronize_session=False)
+
     db.delete(item)
     db.commit()
 

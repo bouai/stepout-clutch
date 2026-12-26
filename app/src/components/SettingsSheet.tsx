@@ -3,6 +3,7 @@ import { Alert, StyleSheet, Text, View } from 'react-native';
 
 import { API_URL, apiRequest, isLocalOnly } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { clearResourceCache } from '../hooks/useCachedResource';
 import { resetGuidance } from '../hooks/useGuidance';
 import { colors, radius, spacing } from '../theme';
 import { Button, SectionLabel } from './ui';
@@ -51,6 +52,7 @@ export default function SettingsSheet({ visible, onClose, onReset }: SettingsShe
     setError(null);
     try {
       await apiRequest('/admin/reset', { method: 'POST', query: { confirm: 'true' } });
+      clearResourceCache();
       onReset();
       onClose();
     } catch {

@@ -18,22 +18,6 @@ export function clearResourceCache(): void {
   store.clear();
 }
 
-/** Drops cached entries whose key contains the substring — used after writes. */
-export function invalidateResource(fragment: string): void {
-  for (const key of [...store.keys()]) {
-    if (key.includes(fragment)) store.delete(key);
-  }
-}
-
-/** Lets a screen seed the cache after a local mutation, avoiding a refetch flash. */
-export function setCachedResource<T>(key: string, value: T): void {
-  store.set(key, value);
-}
-
-export function getCachedResource<T>(key: string): T | undefined {
-  return store.get(key) as T | undefined;
-}
-
 export type ResourceStatus = 'loading' | 'ready' | 'error';
 
 export interface CachedResource<T> {
@@ -48,12 +32,13 @@ export interface CachedResource<T> {
 
 /**
  * @param key      cache identity; include query params so scopes don't collide
- * @param path     API path to fetch when revalidating
+ * @param source   API path to fetch when revalidating, or a function that loads
+ *                 the value; memoise a function, since a new one refetches
  * @param enabled  skip fetching entirely (e.g. no trip selected yet)
  */
 export function useCachedResource<T>(
   key: string,
-  path: string,
+  source: string | (() => Promise<T>),
   enabled = true
 ): CachedResource<T> {
   const cached = store.get(key) as T | undefined;
@@ -79,11 +64,14 @@ export function useCachedResource<T>(
     const id = ++requestId.current;
 
     // Only show the spinner when we have nothing cached; otherwise revalidate
-    // silently behind the data already on screen.
-    if (store.get(key) === undefined) setStatus('loading');
+    // silently. Reading the cache here also picks up what another screen wrote
+    // to it, since tabs stay mounted and keep their own copy.
+    const cached = store.get(key) as T | undefined;
+    setData(cached);
+    if (cached === undefined) setStatus('loading');
 
     try {
-      const fresh = await apiRequest<T>(path);
+      const fresh = await (typeof source === 'string' ? apiRequest<T>(source) : source());
       if (!mounted.current || id !== requestId.current) return;
       store.set(key, fresh);
       setData(fresh);
@@ -98,7 +86,7 @@ export function useCachedResource<T>(
         setError(err instanceof ApiError ? describeError(err) : 'Something went wrong.');
       }
     }
-  }, [key, path, enabled]);
+  }, [key, source, enabled]);
 
   // Re-sync from the cache when the key changes (e.g. switching trips), so the
   // new scope's cached data shows instantly instead of the previous scope's.

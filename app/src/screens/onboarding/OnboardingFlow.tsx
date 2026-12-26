@@ -9,6 +9,7 @@ import PlaceSearch from '../../components/PlaceSearch';
 import { Button, Chip, TextField, Toggle } from '../../components/ui';
 import { apiRequest } from '../../api';
 import { useTripContext, type TripCoords } from '../../context/TripContext';
+import { dismissAllGuidance } from '../../hooks/useGuidance';
 import type { InventoryItem, TripType, Weather } from '../../types/models';
 import { colors, radius, spacing } from '../../theme';
 
@@ -117,6 +118,12 @@ export default function OnboardingFlow({ onComplete }: Props) {
     }
     setCreating(false);
     go('packing');
+  }
+
+  /** Setup covered everything the tab tips say, so they need not repeat it. */
+  async function finish() {
+    await dismissAllGuidance();
+    onComplete();
   }
 
   async function savePlace() {
@@ -295,7 +302,7 @@ export default function OnboardingFlow({ onComplete }: Props) {
 
             <GlassCard style={styles.listCard}>
               {items.length === 0 ? (
-                <Text style={styles.lead}>Your list is ready in the Inventory tab.</Text>
+                <Text style={styles.lead}>Your list is ready in the Get ready tab.</Text>
               ) : (
                 items.map((item) => (
                   <View key={item.id} style={styles.previewRow}>
@@ -310,7 +317,7 @@ export default function OnboardingFlow({ onComplete }: Props) {
                 ))
               )}
             </GlassCard>
-            <Text style={styles.hint}>You can tweak this any time in Planner and Inventory.</Text>
+            <Text style={styles.hint}>You can change this any time in the Get ready tab.</Text>
 
             <Button label="Looks good" onPress={() => go('place')} testID="onboarding-packing-next" />
           </View>
@@ -382,7 +389,7 @@ export default function OnboardingFlow({ onComplete }: Props) {
               Home screen now.
             </Text>
 
-            <Button label="Enter StepOut" onPress={onComplete} testID="onboarding-finish-button" />
+            <Button label="Enter StepOut" onPress={finish} testID="onboarding-finish-button" />
           </View>
         )}
       </View>

@@ -2,22 +2,23 @@
 
 Run from `server/`:  python seed_demo.py [--reset]
 
-`--reset` drops and recreates every table first. Use it after a schema change,
-since `Base.metadata.create_all` only creates missing *tables* — it will not
-add a new column to a table that already exists.
+`--reset` drops and recreates every table first, wiping whatever is there. A
+schema change does not need it: pending migrations are applied on every run.
 """
 
 import argparse
 from datetime import datetime, timedelta, timezone
 
-from app.database import Base, SessionLocal, engine
+from app.database import SessionLocal, engine
 from app import models
+from app.migrate import reset_database, upgrade_database
 
 
 def seed(reset: bool = False) -> None:
     if reset:
-        Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
+        reset_database(engine)
+    else:
+        upgrade_database(engine)
 
     db = SessionLocal()
     try:

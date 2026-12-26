@@ -196,3 +196,16 @@ def test_list_filters_by_trip_id(client):
 
     unfiltered_response = client.get("/inventory-items")
     assert len(unfiltered_response.json()) == 2
+
+
+def test_deleting_an_item_unlinks_its_checklist_items(client):
+    item = client.post(
+        "/inventory-items", json={"name": "Umbrella", "category": "weather-gear"}
+    ).json()
+    todo = client.post(
+        "/checklist-items",
+        json={"label": "Pack umbrella", "category": "weather", "inventoryItemId": item["id"]},
+    ).json()
+
+    assert client.delete(f"/inventory-items/{item['id']}").status_code == 204
+    assert client.get(f"/checklist-items/{todo['id']}").json()["inventoryItemId"] is None

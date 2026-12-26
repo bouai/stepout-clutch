@@ -97,6 +97,14 @@ def test_rain_adds_an_umbrella(client, stub_weather):
     assert umbrella["isWeatherTriggered"] is True
     assert umbrella["weatherCondition"] == "rain"
 
+    # One umbrella, not two chores: ticking either ticks both.
+    packed = next(
+        i
+        for i in client.get(f"/inventory-items?tripId={trip['id']}").json()
+        if i["name"] == "Umbrella"
+    )
+    assert umbrella["inventoryItemId"] == packed["id"]
+
 
 def test_clear_weather_adds_no_extra_items(client, stub_weather):
     stub_weather(ChecklistWeatherCondition.CLEAR)

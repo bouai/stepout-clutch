@@ -1,8 +1,9 @@
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import NavIcon, { type NavIconName } from '../components/NavIcon';
 import ActiveTrackingScreen from '../screens/ActiveTrackingScreen';
 import HomeScreen from '../screens/HomeScreen';
 import InventoryScreen from '../screens/InventoryScreen';
@@ -12,10 +13,10 @@ import { colors, radius } from '../theme';
 
 const Tab = createBottomTabNavigator();
 
-function TabIcon({ glyph, focused }: { glyph: string; focused: boolean }) {
+function TabIcon({ name, focused }: { name: NavIconName; focused: boolean }) {
   return (
     <View style={[styles.iconWrapper, focused && styles.iconWrapperActive]}>
-      <Text style={[styles.iconGlyph, focused && styles.iconGlyphActive]}>{glyph}</Text>
+      <NavIcon name={name} color={focused ? colors.navIconActive : colors.navIcon} />
     </View>
   );
 }
@@ -50,15 +51,15 @@ export default function RootNavigator() {
           component={HomeScreen}
           options={{
             title: 'Home',
-            tabBarIcon: ({ focused }) => <TabIcon glyph="🏠" focused={focused} />,
+            tabBarIcon: ({ focused }) => <TabIcon name="home" focused={focused} />,
           }}
         />
         <Tab.Screen
           name="Planner"
           component={PlannerScreen}
           options={{
-            title: 'Planner',
-            tabBarIcon: ({ focused }) => <TabIcon glyph="📝" focused={focused} />,
+            title: 'Get ready',
+            tabBarIcon: ({ focused }) => <TabIcon name="ready" focused={focused} />,
           }}
         />
         <Tab.Screen
@@ -66,7 +67,7 @@ export default function RootNavigator() {
           component={TransitScreen}
           options={{
             title: 'Map',
-            tabBarIcon: ({ focused }) => <TabIcon glyph="🗺" focused={focused} />,
+            tabBarIcon: ({ focused }) => <TabIcon name="map" focused={focused} />,
           }}
         />
         <Tab.Screen
@@ -74,7 +75,7 @@ export default function RootNavigator() {
           component={ActiveTrackingScreen}
           options={{
             title: 'Live',
-            tabBarIcon: ({ focused }) => <TabIcon glyph="📍" focused={focused} />,
+            tabBarIcon: ({ focused }) => <TabIcon name="live" focused={focused} />,
           }}
         />
         <Tab.Screen
@@ -82,7 +83,7 @@ export default function RootNavigator() {
           component={InventoryScreen}
           options={{
             title: 'Inventory',
-            tabBarIcon: ({ focused }) => <TabIcon glyph="🎒" focused={focused} />,
+            tabBarIcon: ({ focused }) => <TabIcon name="inventory" focused={focused} />,
           }}
         />
       </Tab.Navigator>
@@ -136,12 +137,5 @@ const styles = StyleSheet.create({
   },
   iconWrapperActive: {
     backgroundColor: colors.accentSoft,
-  },
-  iconGlyph: {
-    fontSize: 17,
-    opacity: 0.7,
-  },
-  iconGlyphActive: {
-    opacity: 1,
   },
 });
