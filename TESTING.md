@@ -56,7 +56,7 @@ to `main`, as three jobs:
 
 | Job | Runs |
 |---|---|
-| `backend` | `python -m pytest -q` in `server/` (Python 3.12) |
+| `backend` | `python -m pytest -q` in `server/` (Python 3.12), on SQLite and again on Postgres 16 |
 | `frontend-types` | `npx tsc --noEmit` in `app/` (Node 22) |
 | `frontend-tests` | `npx jest --ci` in `app/` (Node 22) |
 
@@ -111,8 +111,8 @@ Read the generated file in `migrations/versions/` before committing it.
 Autogenerate sees a renamed column as a drop plus an add, which loses its data,
 and a new required column needs a `server_default` for the rows already there.
 `tests/test_migrations.py` fails if a model changes without a migration. To run
-it against Postgres, which is what a deploy uses, point `TEST_POSTGRES_URL` at
-an empty database.
+the whole suite on Postgres, which is what a deploy uses, point
+`TEST_POSTGRES_URL` at an empty database. CI does this on every pull request.
 
 A database from before migrations existed is adopted as it is. If it is too old
 to match the first migration, the server refuses to start and says what is

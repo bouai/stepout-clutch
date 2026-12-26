@@ -1,7 +1,6 @@
 # Render blueprint for the StepOut API.
 #
-# Deploy: push this repo to GitHub, then in the Render dashboard choose
-# "New > Blueprint" and point it at the repo. Everything below is free-tier.
+# Steps are in DEPLOY.md. Everything below is free-tier.
 #
 # Two caveats on the free tier, both of which matter for user testing:
 #   1. The web service sleeps after ~15 minutes idle and takes ~50s to wake.
@@ -32,9 +31,14 @@ services:
       # Lock this down to specific origins if a web client is ever added.
       - key: ALLOWED_ORIGINS
         value: "*"
-      # Auth runs in dev mode (magic link returned in the response, no email)
-      # until this is set to a configured email sender. Setting it is the only
-      # step between local login and real emailed magic links.
+      # Turns off the local shortcut that signs anyone in without an inbox.
+      - key: APP_ENV
+        value: production
+      # Optional. Guests work without these; signing in with an email needs both.
+      # Render asks for them on the first deploy, and either can be left blank.
+      # EMAIL_SENDER is the "from" address, such as StepOut <hi@yourdomain.com>.
+      - key: RESEND_API_KEY
+        sync: false
       - key: EMAIL_SENDER
         sync: false
 

@@ -215,7 +215,7 @@ details .tag { font-family: var(--f-mono); font-size: 11.5px; color: var(--ink-3
     <section>
       <div class="sec-head"><h2>Linear vs. the code</h2><p>In sync as of 26 Dec.</p></div>
       <div class="panel">
-        <div class="callout" style="margin-bottom:14px">In sync on 26 Dec. Everything sits in the <b>StepOut</b> project. In <b>Device pass &amp; ship</b>, six issues are In Review on PR #23 and move to Done when it merges. Only <b>CLU-29</b> (phone test) and <b>CLU-34</b> (deploy) are left.</div>
+        <div class="callout" style="margin-bottom:14px">In sync on 26 Dec. Everything sits in the <b>StepOut</b> project. In <b>Device pass &amp; ship</b>, everything is Done except <b>CLU-29</b> (phone test) and <b>CLU-34</b> (going live, where only the account and the click are left).</div>
         <div class="tbl-wrap"><table class="tbl-sync"><thead><tr><th>Phase</th><th>Linear</th><th>GitHub</th><th>Roadmap</th></tr></thead><tbody id="sync"></tbody></table></div>
       </div>
     </section>
@@ -251,7 +251,7 @@ details .tag { font-family: var(--f-mono); font-size: 11.5px; color: var(--ink-3
   <section>
     <div class="sec-head">
       <h2>Fresh-eyes findings</h2>
-      <p>Problems found while walking through the app on 17 Oct. All are now fixed, on <code>main</code> or in PR #23.</p>
+      <p>Problems found while walking through the app on 17 Oct. All are now fixed on <code>main</code>.</p>
     </div>
     <div class="panel"><ul class="finds" id="finds"></ul></div>
   </section>
@@ -282,14 +282,14 @@ details .tag { font-family: var(--f-mono); font-size: 11.5px; color: var(--ink-3
 /* ===== Everything below DATA is rendering. Update the panel by editing DATA. ===== */
 const DATA = {
   asOf: "2026-12-26",
-  lastCommit: { date: "2026-12-26", sha: "PR #23", what: "UX backlog and migrations" },
-  verdict: "StepOut is a working personal commute-and-trip app: smart trip setup, one weather-aware Get ready list, background arrival and departure alerts, and email sign-in. Every issue that could be built without you is built and waiting in PR #23. What's left needs you: merge it, try it on your phone (nothing since August has been), and open the accounts to deploy the backend.",
+  lastCommit: { date: "2026-12-26", sha: "PR #24", what: "Deploy-ready sign-in" },
+  verdict: "StepOut is a working personal commute-and-trip app: smart trip setup, one weather-aware Get ready list, background arrival and departure alerts, and an account per phone. All the code is on main. Two things are left and both need you: trying it on your phone, which nothing since August has had, and creating the Render account that puts the server online.",
   stats: [
-    { num: "22 / 1", lbl: "PRs merged / open", sub: "#23 open: six issues, waiting on you" },
-    { num: "175", lbl: "Backend tests passing", sub: "Migrations also run on Postgres 16" },
-    { num: "140", lbl: "Frontend tests passing", sub: "Four full runs, no failures or act() warnings" },
+    { num: "24 / 0", lbl: "PRs merged / open", sub: "Nothing waiting" },
+    { num: "184", lbl: "Backend tests passing", sub: "On SQLite and on Postgres 16" },
+    { num: "144", lbl: "Frontend tests passing", sub: "No act() warnings" },
     { num: "6", lbl: "Phases never seen on device", sub: "Phases 9 to 14", cls: "bad" },
-    { num: "2", lbl: "Issues left to do", sub: "Phone test and deploy, both need you", cls: "flag" }
+    { num: "2", lbl: "Issues left to do", sub: "Phone test and going live, both need you", cls: "flag" }
   ],
   // state: dev = verified on phone, web = browser harness only, merged = early loop, sup = superseded
   phases: [
@@ -303,7 +303,7 @@ const DATA = {
     { ph: "Phase 11", name: "Caching, drop-a-pin, one readiness ring, swipe-delete", date: "18 Aug", prs: "#20", linear: "CLU-25", state: "web" },
     { ph: "Phase 12", name: "Real frosted glass (expo-blur)", date: "25 Aug", prs: "#21", linear: "CLU-26", state: "sup", note: "Blur crashed on device; removed" },
     { ph: "Phase 13", name: "Dark redesign, guided onboarding, coach tips", date: "27 Aug → 4 Sep", prs: "#21", linear: "CLU-27", state: "web" },
-    { ph: "Phase 14", name: "One Get ready list, instant tabs, new icons, migrations, CI", date: "17 Oct → 26 Dec", prs: "#22–#23", linear: "CLU-28, 30–33, 35, 36", state: "web" }
+    { ph: "Phase 14", name: "One Get ready list, instant tabs, new icons, migrations, CI", date: "17 Oct → 26 Dec", prs: "#22–#24", linear: "CLU-28, 30–36", state: "web" }
   ],
   sync: [
     { ph: "Loops 1–7", linear: ["ok", "CLU-5–11 Done"], gh: ["ok", "#1–#7 merged"], rm: ["ok", "Accurate"] },
@@ -312,17 +312,17 @@ const DATA = {
     { ph: "Phase 7–11", linear: ["ok", "CLU-21–25 Done (backfilled)"], gh: ["ok", "#16–#20 merged"], rm: ["ok", "Accurate"] },
     { ph: "Phase 12", linear: ["ok", "CLU-26 Done (backfilled)"], gh: ["ok", "In #21"], rm: ["ok", "Corrected 17 Oct"] },
     { ph: "Phase 13", linear: ["ok", "CLU-27 Done (backfilled)"], gh: ["ok", "#21 merged 4 Sep"], rm: ["ok", "Corrected 17 Oct"] },
-    { ph: "Phase 14", linear: ["acc", "CLU-28 Done, CLU-30–33, 35, 36 In Review"], gh: ["warn", "#22 merged, #23 open"], rm: ["ok", "Accurate"] },
-    { ph: "Left to do", linear: ["warn", "CLU-29 phone test, CLU-34 deploy"], gh: ["muted", "Not started"], rm: ["ok", "Accurate"] },
+    { ph: "Phase 14", linear: ["ok", "CLU-28, 30–33, 35, 36 Done"], gh: ["ok", "#22–#24 merged"], rm: ["ok", "Accurate"] },
+    { ph: "Left to do", linear: ["warn", "CLU-29 phone test, CLU-34 going live"], gh: ["ok", "Code for CLU-34 merged in #24"], rm: ["ok", "Accurate"] },
     { ph: "Housekeeping", linear: ["ok", "StepOut project; CLU-1–4 canceled"], gh: ["warn", "21 merged branches (CLU-36)"], rm: ["muted", "n/a"] }
   ],
   checks: [
-    { ok: true, t: "Work is on main or in review", s: "PR #23 (six issues) awaiting your merge" },
-    { ok: true, t: "Automated gates green", s: "175 pytest, 140 jest, tsc clean, all run by CI" },
+    { ok: true, t: "All work is on main", s: "No open PRs" },
+    { ok: true, t: "Automated gates green", s: "184 pytest, 144 jest, tsc clean, all run by CI" },
     { ok: true, t: "Roadmap matches reality", s: "Phase 14 added 26 Dec" },
     { ok: false, t: "Seen working on your phone", s: "Last full device pass was Phase 8, 17 Aug" },
     { ok: true, t: "Linear in sync", s: "StepOut project, CLU-5 to CLU-36, synced 26 Dec" },
-    { ok: false, t: "Runs off your Wi-Fi", s: "Backend not deployed; render.yaml is ready" }
+    { ok: false, t: "Runs off your Wi-Fi", s: "Code is ready; needs your Render account. Steps in DEPLOY.md" }
   ],
   gallery: [
     { img: "shots/welcome.jpg", t: "Welcome", d: "Guest sign-in by default. Email sync is the secondary path." },
@@ -360,11 +360,10 @@ const DATA = {
     { sev: ["ok", "Fixed"], t: "Flaky frontend test, stale package", d: "One jest failure in four runs (act() warnings in TripContext and PlaceSearch). expo-blur is still in package.json although nothing imports it.", ref: "CLU-36 · app/src/context/__tests__, app/package.json" }
   ],
   steps: [
-    { id: "merge23", t: "Merge PR #23", d: "Six issues, CI green. Linear moves them to Done when it merges.", who: "You · 5 min" },
     { id: "device14", t: "Test on your phone (CLU-29)", d: "No rebuild expected: nothing native was added. Run scripts/dev.sh phone, clear the app's data so setup runs again, and walk the TESTING.md checklist. Check background alerts by leaving a small exit zone with the app closed.", who: "You · 30 min" },
     { id: "notes14", t: "Write down what you don't like", d: "Rough bullets are fine. Paste them to Claude and each becomes an issue.", who: "You · 10 min" },
-    { id: "deploy14", t: "Deploy the backend (CLU-34)", d: "Needs a Render account and an email sender. Migrations are in place, so data will survive later updates. Then the app works off your Wi-Fi with real emailed sign-in.", who: "You + Claude" },
-    { id: "branches", t: "Delete the old branches and require the CI checks", d: "Every claude/ branch except the PR #23 one is merged. In Settings, Branches, require backend, frontend-types and frontend-tests on main.", who: "You · 2 min" }
+    { id: "deploy14", t: "Put the server online (CLU-34)", d: "Create a Render account and follow DEPLOY.md, about 15 minutes. Email sign-in is optional and can come later. The free database is deleted after 30 days.", who: "You + Claude" },
+    { id: "branches", t: "Delete the old branches and require the CI checks", d: "Every claude/ branch is merged. In Settings, Branches, require backend, frontend-types and frontend-tests on main.", who: "You · 2 min" }
   ],
   lessons: [
     { t: "Green tests can still ship a broken app", d: "Sixteen merged issues passed pytest and tsc while four of five screens couldn't scroll. Gates only certify what they measure, which is why the phone pass is its own layer.", tag: "Phase 7 · TESTING.md" },
@@ -376,12 +375,14 @@ const DATA = {
     { t: "OpenStreetMap doesn't know most Indian offices", d: "Infosys Bangalore resolves; Infosys Noida doesn't. It's a data gap, not a bug, so drop-a-pin plus reverse geocoding is the dependable path.", tag: "Phase 11" },
     { t: "Native change means a rebuild; JS change means a reload", d: "A new native module needs a 10–15 minute EAS build. Everything else hot-reloads. EXPO_PUBLIC_* values are baked in when the bundle is built.", tag: "Environment" },
     { t: "No migrations means schema changes wipe data", d: "SQLAlchemy create_all only adds missing tables, never columns. Alembic now runs at server start and keeps the data.", tag: "Fixed in CLU-35" },
+    { t: "'Ready to deploy' means nothing until it runs as if deployed", d: "The deploy file sat ready for months. Run in production mode, the server crashed at start, emailed sign-in turned out never to have been built, and every guest shared one account.", tag: "CLU-34" },
     { t: "Skipping the tracker breaks the loop", d: "/clutch-build and /clutch-review only see Linear. Once work moved to direct 'rounds', the automation went idle and the tracker went stale without anyone noticing.", tag: "Phases 7–13" }
   ],
   changelog: [
     "17 Oct 2026: panel created. Gates re-run, Linear audited, screens captured from main 34fe0cf, roadmap header corrected.",
     "17 Oct 2026 (later): CLU-28 fixes in PR #22; Linear re-synced (StepOut project, CLU-21 to CLU-36).",
-    "26 Dec 2026: CLU-30 to 33 and 35 built on PR #23; screens re-captured."
+    "26 Dec 2026: CLU-30 to 33 and 35 built in PR #23; screens re-captured.",
+    "26 Dec 2026 (later): #23 merged; sign-in rebuilt for a public server in #24."
   ]
 };
 

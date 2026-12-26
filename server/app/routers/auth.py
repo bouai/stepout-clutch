@@ -1,28 +1,42 @@
-"""Login endpoints: request a magic link, verify it, and inspect the session."""
+"""Sign-in endpoints: guest accounts, emailed codes, and the session."""
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
-from app import auth, models, schemas
+from app import auth, mailer, models, schemas
 from app.database import get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+@router.post("/guest", response_model=schemas.AuthSession, status_code=201)
+def guest(db: Session = Depends(get_db)):
+    """Start a new account with no email, known only to the phone that asked."""
+    user = auth.create_guest(db)
+    session = auth.create_session(db, user)
+    return schemas.AuthSession(session_token=session.token, user=user)
+
+
 @router.post("/request-link", response_model=schemas.RequestLinkResult)
 def request_link(payload: schemas.RequestLink, db: Session = Depends(get_db)):
-    """Start login for an email.
+    """Start sign-in for an email.
 
-    A token is always created. With an email provider configured it would be
-    mailed; without one (local/dev), the token is returned so the caller can
-    complete login immediately — there is no inbox to check.
+    Emails a code if a sender is configured. Otherwise a local server returns
+    the token itself, and a deployed one says email sign-in is not available.
     """
-    token = auth.create_login_token(db, payload.email)
-
-    if auth.EMAIL_ENABLED:
-        # A real sender would deliver the link here; intentionally not built yet.
+    if mailer.is_configured():
+        auth.check_code_rate(db, payload.email)
+        token = auth.create_login_token(db, payload.email)
+        try:
+            mailer.send_code(token.email, token.code)
+        except mailer.SendError:
+            raise HTTPException(status_code=502, detail="Could not send the email")
         return schemas.RequestLinkResult(sent=True, email_enabled=True)
 
+    if auth.is_deployed():
+        return schemas.RequestLinkResult(sent=False, email_enabled=False)
+
+    token = auth.create_login_token(db, payload.email)
     return schemas.RequestLinkResult(
         sent=False, email_enabled=False, dev_token=token.token
     )
@@ -30,7 +44,10 @@ def request_link(payload: schemas.RequestLink, db: Session = Depends(get_db)):
 
 @router.post("/verify", response_model=schemas.AuthSession)
 def verify(payload: schemas.VerifyToken, db: Session = Depends(get_db)):
-    user = auth.consume_login_token(db, payload.token)
+    if payload.token:
+        user = auth.consume_login_token(db, payload.token)
+    else:
+        user = auth.consume_code(db, payload.email, payload.code)
     session = auth.create_session(db, user)
     return schemas.AuthSession(session_token=session.token, user=user)
 

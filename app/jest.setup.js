@@ -43,9 +43,13 @@ jest.mock('./src/context/AuthContext', () => {
   const React = require('react');
   return {
     AuthProvider: ({ children }) => React.createElement(React.Fragment, null, children),
+    isGuest: (user) => user.email.endsWith('@guest.stepout.invalid'),
     useAuth: () => ({
       user: { id: 1, email: 'tester@example.com' },
       ready: true,
+      offline: false,
+      retry: jest.fn(async () => {}),
+      startAsGuest: jest.fn(async () => true),
       requestLink: jest.fn(async () => ({ sent: false, emailEnabled: false, devToken: 't' })),
       verify: jest.fn(async () => true),
       logout: jest.fn(async () => {}),

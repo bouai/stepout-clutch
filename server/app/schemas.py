@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, model_validator, PlainSerializer
 from pydantic.alias_generators import to_camel
 
 from app.models import (
@@ -50,8 +50,8 @@ class RequestLink(CamelModel):
 class RequestLinkResult(CamelModel):
     """What request-link returns.
 
-    In dev-auth mode (no email provider) the token/link is handed back so login
-    can complete without an inbox; in production only `sent` is meaningful.
+    Locally, with no email provider, the token is handed back so sign-in can
+    complete without an inbox. A deployed server never returns it.
     """
 
     sent: bool
@@ -60,7 +60,17 @@ class RequestLinkResult(CamelModel):
 
 
 class VerifyToken(CamelModel):
-    token: str
+    """Either a dev token, or an email with the code sent to it."""
+
+    token: str | None = None
+    email: str | None = None
+    code: str | None = None
+
+    @model_validator(mode="after")
+    def _one_way_in(self):
+        if not self.token and not (self.email and self.code):
+            raise ValueError("Provide a token, or an email and code")
+        return self
 
 
 class AuthSession(CamelModel):

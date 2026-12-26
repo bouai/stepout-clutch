@@ -1,7 +1,12 @@
 """Magic-link login, sessions, and per-account data isolation."""
 
+import re
+
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 
+from app import mailer
 from app.main import app
 
 
@@ -128,3 +133,102 @@ def test_reset_only_wipes_the_current_account(client, other_client):
 
     assert client.get("/trips").json() == []
     assert [t["name"] for t in other_client.get("/trips").json()] == ["Theirs"]
+
+
+@pytest.fixture
+def inbox(monkeypatch):
+    """Configures email and captures what would be sent."""
+    monkeypatch.setenv("RESEND_API_KEY", "key")
+    monkeypatch.setenv("EMAIL_SENDER", "StepOut <hi@example.com>")
+    sent = []
+
+    def post(url, **kwargs):
+        sent.append(kwargs["json"])
+        return httpx.Response(200, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(mailer.httpx, "post", post)
+    return sent
+
+
+def code_in(email) -> str:
+    return re.search(r"code is (\d{6})", email["text"]).group(1)
+
+
+def other_code(code: str) -> str:
+    return f"{(int(code) + 1) % 1_000_000:06d}"
+
+
+def test_each_guest_gets_their_own_account():
+    guests = []
+    for name in ("A", "B"):
+        c = unauth()
+        started = c.post("/auth/guest")
+        assert started.status_code == 201
+        c.headers["Authorization"] = f"Bearer {started.json()['sessionToken']}"
+        c.post("/trips", json={"name": name})
+        guests.append(c)
+
+    assert [[t["name"] for t in c.get("/trips").json()] for c in guests] == [["A"], ["B"]]
+
+
+@pytest.mark.parametrize("variable", ["APP_ENV", "RENDER"])
+def test_a_deployed_server_never_hands_out_a_token(monkeypatch, variable):
+    monkeypatch.setenv(variable, "production")
+    result = unauth().post("/auth/request-link", json={"email": "victim@example.com"})
+    assert result.json() == {"sent": False, "emailEnabled": False, "devToken": None}
+
+
+def test_an_emailed_code_signs_in_once(inbox):
+    c = unauth()
+    result = c.post("/auth/request-link", json={"email": "Me@Example.com"}).json()
+    assert result == {"sent": True, "emailEnabled": True, "devToken": None}
+    assert inbox[0]["to"] == ["me@example.com"]
+
+    attempt = {"email": "me@example.com", "code": code_in(inbox[0])}
+    assert c.post("/auth/verify", json=attempt).json()["user"]["email"] == "me@example.com"
+    assert c.post("/auth/verify", json=attempt).status_code == 400
+
+
+def test_a_code_only_works_for_the_address_it_was_sent_to(inbox):
+    c = unauth()
+    c.post("/auth/request-link", json={"email": "me@example.com"})
+    c.post("/auth/request-link", json={"email": "victim@example.com"})
+    mine, theirs = (code_in(email) for email in inbox)
+    if mine != theirs:
+        attempt = {"email": "victim@example.com", "code": mine}
+        assert c.post("/auth/verify", json=attempt).status_code == 400
+
+
+def test_a_code_stops_working_after_too_many_wrong_guesses(inbox):
+    c = unauth()
+    c.post("/auth/request-link", json={"email": "me@example.com"})
+    code = code_in(inbox[0])
+    for _ in range(5):
+        wrong = {"email": "me@example.com", "code": other_code(code)}
+        assert c.post("/auth/verify", json=wrong).status_code == 400
+
+    right = {"email": "me@example.com", "code": code}
+    assert c.post("/auth/verify", json=right).status_code == 400
+
+
+def test_codes_per_address_are_limited(inbox):
+    c = unauth()
+    statuses = [
+        c.post("/auth/request-link", json={"email": "me@example.com"}).status_code
+        for _ in range(6)
+    ]
+    assert statuses == [200] * 5 + [429]
+    assert c.post("/auth/request-link", json={"email": "you@example.com"}).status_code == 200
+
+
+def test_a_failed_send_is_reported(inbox, monkeypatch):
+    def refuse(url, **_):
+        return httpx.Response(403, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(mailer.httpx, "post", refuse)
+    result = unauth().post("/auth/request-link", json={"email": "me@example.com"})
+    assert result.status_code == 502
+
+
+def test_verify_needs_a_token_or_an_email_and_code():
+    assert unauth().post("/auth/verify", json={"email": "me@example.com"}).status_code == 422
