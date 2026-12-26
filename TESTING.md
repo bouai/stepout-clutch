@@ -159,7 +159,8 @@ dense, **Lisbon** nearly empty, one inventory item belonging to no trip — so
 switching trips visibly changes every card.
 
 **Onboarding** — needs a fresh install, or clear app data first.
-- [ ] Welcome → Enable Location → Enable Notifications, dots track the step
+- [ ] Welcome → first trip → packing list → place → done, dots track the step
+- [ ] Finishing hides the tab tips; choosing Skip setup leaves them showing
 - [ ] Permission prompts appear and both grants are accepted
 - [ ] Finishing lands on Home
 - [ ] Force-quit and relaunch → onboarding does **not** reappear
@@ -168,9 +169,9 @@ switching trips visibly changes every card.
 - [ ] Every screen scrolls; the last card is fully reachable
 - [ ] Nothing hides behind the floating nav
 - [ ] The nav clears the gesture bar / on-screen buttons
-- [ ] Status bar icons are legible against the coral gradient
+- [ ] Status bar icons are legible against the dark background
 - [ ] No white system header above any screen
-- [ ] Pull-to-refresh works on Home, Plan and Pack
+- [ ] Pull-to-refresh works on Home, Get ready and Inventory
 
 **Settings**
 - [ ] ⚙️ on Home opens the sheet and shows the server URL
@@ -188,14 +189,16 @@ switching trips visibly changes every card.
 
 **Home**
 - [ ] Weather shows Tokyo's, not the device's, when Tokyo is selected
-- [ ] Progress rings match the Plan and Pack tabs
+- [ ] The ring's count matches the Get ready tab, and a tick there shows on Home
 - [ ] Up Next shows the nearest destination with a plausible distance
 - [ ] Latest Alert reads **"12m ago"**, not several hours — this is the UTC fix
 - [ ] Latest Alert changes with the selected trip
 
-**Plan / Pack**
+**Get ready / Inventory**
 - [ ] Toggle, edit-by-tap, add and delete all work
-- [ ] Checking a linked item updates the 📦 badge
+- [ ] On a rainy trip, the umbrella appears once, tagged "Today"
+- [ ] A commute's list starts unticked each morning, to-dos and packing both
+- [ ] Inventory lists each thing once; "Add" puts it on the selected trip
 - [ ] A failed write shows a row error and rolls back (test with the server stopped)
 
 **Go / Track** — the physical layer.

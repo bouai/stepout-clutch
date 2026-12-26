@@ -2,7 +2,7 @@
 
 Living progress-context doc. Update this whenever a phase completes or scope changes — this is the file a fresh session should read first to know where things stand.
 
-_Updated: 2026-10-17 — Phases 12–13 merged to `main` via PR #21 (2026-09-04). Phase 12's `expo-blur` glass was removed in the final Round 7 commit (BlurView crashed the existing dev client), so current `main` is JS-only on top of the Phase 8 dev client and needs no native rebuild. Phases 9–13 still await a device pass (CLU-29). Linear is back in sync: StepOut project, Phases 7–13 backfilled as CLU-21 to CLU-27, next round queued as CLU-28 to CLU-36. Live status, screenshots and next steps: [dashboard/index.html](dashboard/index.html)._
+_Updated: 2026-12-26 — Phase 14 code complete in PR #23. Phases 9–14 still await a device pass (CLU-29), and deploying (CLU-34) needs the owner's accounts; nothing else is open. `main` and PR #23 are JS-only on top of the Phase 8 dev client, so no native rebuild is expected. Live status and screenshots: [dashboard/index.html](dashboard/index.html)._
 
 ## Status legend
 `[x]` done · `[~]` in progress · `[ ]` not started
@@ -200,6 +200,17 @@ Branch `claude/round-7-real-glass-ux`. Independent audit against a **new referen
 **Web-verified** end to end via the RN-web harness: guest sign-in, the full onboarding journey creating an Office trip with the rain-aware 6-item list, the "Ready to go? / Still need" Home card matching the reference, dark sheets opening on Planner, and all five tabs rendering the dark system with guidance.
 
 **Gates:** 119 frontend tests green (updated for renamed nav labels, welcome-first login, new inventory row format), `tsc --noEmit` clean. No backend or data-model changes. Metro reload only; `expo-blur`/native still need a dev-client rebuild for the device pass.
+
+## Phase 14 — One list, instant tabs, icons, migrations, CI `[x]` code complete (2026-12-26), device pass pending
+
+[PR #22](https://github.com/bouai/stepout-clutch/pull/22) (CLU-28, merged) and [PR #23](https://github.com/bouai/stepout-clutch/pull/23) (the rest).
+
+- **CLU-30 — one "Get ready" list.** Planner became Get ready: to-dos and things to pack together, one count, shared with Home. Inventory is the library of things you own, grouped by name across trips. No schema change; `app/src/utils/readyList.ts` does the merging. The daily commute reset now unpacks as well as unticks.
+- **CLU-31 — lighter tips.** One line each, and hidden for anyone who finishes guided setup.
+- **CLU-32 — icons and layout.** SVG tab icons, icons per item, and maps that shrink so the card below stays clear of the nav.
+- **CLU-33 — caching.** Home and Live show what they last knew and refresh behind it.
+- **CLU-35 — migrations.** Alembic runs at server start and keeps existing data.
+- **CLU-36 — hygiene.** No act() warnings, `expo-blur` removed, CI on every PR.
 
 ## Next up
 
