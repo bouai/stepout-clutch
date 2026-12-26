@@ -18,7 +18,11 @@ class User(Base):
 
 
 class LoginToken(Base):
-    """A short-lived magic-link token, exchanged for a session."""
+    """A short-lived sign-in attempt, exchanged for a session.
+
+    `token` completes it locally; `code` is what gets emailed. Six digits can be
+    guessed, so wrong tries are counted against the attempt.
+    """
 
     __tablename__ = "login_tokens"
 
@@ -26,6 +30,10 @@ class LoginToken(Base):
     email: Mapped[str] = mapped_column(String, nullable=False, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     consumed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    code: Mapped[str | None] = mapped_column(String, nullable=True)
+    attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
 
 
 class Session(Base):

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
 import { API_URL, apiRequest, isLocalOnly } from '../api';
-import { useAuth } from '../context/AuthContext';
+import { isGuest, useAuth } from '../context/AuthContext';
 import { clearResourceCache } from '../hooks/useCachedResource';
 import { resetGuidance } from '../hooks/useGuidance';
 import { colors, radius, spacing } from '../theme';
@@ -23,7 +23,11 @@ export default function SettingsSheet({ visible, onClose, onReset }: SettingsShe
   const [tipsReset, setTipsReset] = useState(false);
 
   function confirmLogout() {
-    Alert.alert('Sign out?', 'You can sign back in any time.', [
+    const message =
+      user && isGuest(user)
+        ? 'You are using StepOut as a guest, so there is no way back into this account. Your trips will be lost.'
+        : 'You can sign back in any time.';
+    Alert.alert('Sign out?', message, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Sign out',
@@ -72,7 +76,7 @@ export default function SettingsSheet({ visible, onClose, onReset }: SettingsShe
       <View style={styles.group}>
         <SectionLabel>Account</SectionLabel>
         <Text style={styles.value} testID="settings-account-email">
-          {user?.email ?? 'Not signed in'}
+          {user ? (isGuest(user) ? 'Guest, on this phone only' : user.email) : 'Not signed in'}
         </Text>
         <Button
           label="Sign out"

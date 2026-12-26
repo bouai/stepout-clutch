@@ -44,6 +44,8 @@ interface RouteStub {
   match: string;
   body: unknown;
   ok?: boolean;
+  /** Defaults to 200, or 500 when `ok` is false. */
+  status?: number;
   /**
    * Restrict the route to one HTTP method. Needed when a list GET and a create
    * POST share a path (`/trips`) but must return different shapes.
@@ -71,7 +73,7 @@ export function stubFetch(routes: RouteStub[]) {
     }
     return Promise.resolve({
       ok: route.ok ?? true,
-      status: route.ok === false ? 500 : 200,
+      status: route.status ?? (route.ok === false ? 500 : 200),
       json: async () => route.body,
     });
   });

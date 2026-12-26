@@ -205,7 +205,7 @@ interface TextFieldProps {
   onChangeText: (text: string) => void;
   placeholder?: string;
   autoFocus?: boolean;
-  keyboardType?: 'default' | 'email-address';
+  keyboardType?: 'default' | 'email-address' | 'number-pad';
   autoCapitalize?: 'none' | 'sentences';
   onBlur?: () => void;
   onSubmitEditing?: () => void;

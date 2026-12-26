@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { TripProvider } from './src/context/TripContext';
 import RootNavigator from './src/navigation/RootNavigator';
 import LoginScreen from './src/screens/LoginScreen';
+import OfflineScreen from './src/screens/OfflineScreen';
 import OnboardingFlow from './src/screens/onboarding/OnboardingFlow';
 
 const ONBOARDING_COMPLETE_KEY = 'stepout_onboarding_complete';
@@ -68,8 +69,9 @@ function AuthedApp() {
 
 /** Gates the app behind sign-in. */
 function Gate() {
-  const { user, ready } = useAuth();
+  const { user, ready, offline, retry } = useAuth();
   if (!ready) return <Loading />;
+  if (offline) return <OfflineScreen onRetry={retry} />;
   if (!user) return <LoginScreen />;
   return <AuthedApp />;
 }

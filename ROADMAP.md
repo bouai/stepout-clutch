@@ -2,7 +2,7 @@
 
 Living progress-context doc. Update this whenever a phase completes or scope changes — this is the file a fresh session should read first to know where things stand.
 
-_Updated: 2026-12-26 — Phase 14 code complete in PR #23. Phases 9–14 still await a device pass (CLU-29), and deploying (CLU-34) needs the owner's accounts; nothing else is open. `main` and PR #23 are JS-only on top of the Phase 8 dev client, so no native rebuild is expected. Live status and screenshots: [dashboard/index.html](dashboard/index.html)._
+_Updated: 2026-12-26 — Phase 14 merged. Phases 9–14 still await a device pass (CLU-29), and going live (CLU-34) needs the owner's Render account: see [DEPLOY.md](DEPLOY.md). `main` is JS-only on top of the Phase 8 dev client, so no native rebuild is expected. Live status and screenshots: [dashboard/index.html](dashboard/index.html)._
 
 ## Status legend
 `[x]` done · `[~]` in progress · `[ ]` not started
@@ -104,7 +104,7 @@ Branch `claude/mvp-hardening-round-1`. Driven by an audit against a device check
 
 **Round 1 — defects.** Four of five screens rendered lists into a fixed `View` with no scroll container, making every row past the first screenful permanently unreachable; `tsc` and `pytest` were green the whole time, because every gate sat below the pixel. Also fixed: naive UTC serialization that skewed Home's relative timestamps by the device's offset; `SafeAreaProvider` installed as a dependency but never mounted, with `paddingTop: 60` hardcoded across 8 files; trips that could not be renamed or deleted; trip selection that did not survive a restart; trigger deletion orphaning its events; Home resolving geolocation twice per focus; 40 off-theme color literals that survived the CLU-16 reskin.
 
-**Round 2 — ship-readiness and product.** The API base URL was redeclared in six files defaulting to `localhost`, so the app could not work off this machine's WiFi — now centralized in `app/src/api.ts`, with a deploy blueprint at `server/render.yaml`. Failed requests rendered as empty lists, which reads to a tester as data loss — now a distinct error state with retry. Tracking moved from a foreground `watchPositionAsync` haversine loop to OS background geofencing, so alerts finally fire with the app closed, which is what onboarding always promised. Trips can carry coordinates. Home reconciled against the mockup: real SVG progress rings, translucent cards, caps section labels, and a weather high/low the API now returns.
+**Round 2 — ship-readiness and product.** The API base URL was redeclared in six files defaulting to `localhost`, so the app could not work off this machine's WiFi — now centralized in `app/src/api.ts`, with a deploy blueprint at `render.yaml`. Failed requests rendered as empty lists, which reads to a tester as data loss — now a distinct error state with retry. Tracking moved from a foreground `watchPositionAsync` haversine loop to OS background geofencing, so alerts finally fire with the app closed, which is what onboarding always promised. Trips can carry coordinates. Home reconciled against the mockup: real SVG progress rings, translucent cards, caps section labels, and a weather high/low the API now returns.
 
 **Gates:** 105 pytest (from 78), 78 frontend tests (from **zero**), `tsc --noEmit` clean. Strategy and device checklist in [TESTING.md](TESTING.md).
 
@@ -210,20 +210,21 @@ Branch `claude/round-7-real-glass-ux`. Independent audit against a **new referen
 - **CLU-32 — icons and layout.** SVG tab icons, icons per item, and maps that shrink so the card below stays clear of the nav.
 - **CLU-33 — caching.** Home and Live show what they last knew and refresh behind it.
 - **CLU-35 — migrations.** Alembic runs at server start and keeps existing data.
+- **CLU-34 (code half) — safe to put online.** A guest account per phone instead of one shared by everyone; emailed six-digit codes, which had never been built; no sign-in tokens handed out by a deployed server; the Postgres driver named, without which it crashed at start; and an unreachable server no longer drops a signed-in user at the login screen.
 - **CLU-36 — hygiene.** No act() warnings, `expo-blur` removed, CI on every PR.
 
 ## Next up
 
 - ~~**EAS dev-client rebuild** with `expo-blur` included.~~ No longer needed: the final Round 7 commit dropped `BlurView`, so `main` runs on the existing dev client (confirm with `eas build:list`).
 - **Device pass** on Phase 9 + 10 + 11 + 12 (Smart Setup, commute intelligence, auth, caching, drop-a-pin, swipe, real glass). Post-rebuild, test all tabs, tap maps to drop pins, swipe rows left, watch glass cards over the gradient, verify no regressions from phases 9–11.
-- **Deploy** (still deferred). `server/render.yaml` is ready and now carries the `EMAIL_SENDER` hook; deploying unblocks off-LAN use and real emailed magic links.
+- **Deploy** (still deferred). `render.yaml` is ready and now carries the `EMAIL_SENDER` hook; deploying unblocks off-LAN use and real emailed magic links.
 
 ## Known risks
 
 - **Open:** Phase 12 added a native module (`expo-blur`), requiring an EAS dev-client rebuild before device testing can proceed. The web harness verified the glass rendering (real `backdrop-filter: blur`), but the phone pass is still owed.
 - **Open:** no device pass yet for Phases 9–12 combined. Background geofencing's exit bookend and the unpacked-items notification can only be seen on hardware; swipe gesture *feel* (open threshold, scroll-vs-swipe arbitration) needs a real thumb.
 - **Third-party services on the critical path:** OpenFreeMap (tiles) and Photon (geocoding). Both keyless, both run by others; swappable in one place each. If either degrades, maps or search go with it.
-- **Open:** the backend is not deployed, so only devices on this machine's LAN can use the app. `server/render.yaml` is ready; deploying needs a Render account.
+- **Open:** the backend is not deployed, so only devices on this machine's LAN can use the app. `render.yaml` is ready; deploying needs a Render account.
 - Free-tier deployment caveats that will affect testers: the service sleeps after ~15 min idle (~50s cold start, which looks like a timeout in the app), and free Postgres expires after 30 days.
 - ~~**No migration tooling.**~~ Resolved by CLU-35: Alembic migrations run at server start and keep existing data. See TESTING.md, "Changing the schema".
 - **Third-party free services now on the critical path.** OpenFreeMap serves map tiles and Photon serves geocoding; both are free, keyless and run by others. If either degrades, maps or search go with it. Both are swappable in one place (`MAP_STYLE_URL` in `app/src/components/MapCanvas.tsx`, `PHOTON_URL` in `server/app/routers/places.py`).

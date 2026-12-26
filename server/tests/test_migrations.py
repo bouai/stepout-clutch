@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from app.database import Base
 from app.migrate import (
+    BASELINE,
     UnknownSchemaError,
     _config,
     reset_database,
@@ -17,16 +18,29 @@ from app.migrate import (
 )
 
 
+def empty_postgres(engine):
+    """conftest has already made its tables in this same database."""
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+
+
 @pytest.fixture
 def engine(tmp_path):
     """SQLite by default; set TEST_POSTGRES_URL to an empty database to use that."""
     url = os.getenv("TEST_POSTGRES_URL") or f"sqlite:///{tmp_path}/test.db"
     engine = create_engine(url)
+    empty_postgres(engine)
     yield engine
-    if engine.dialect.name == "postgresql":
-        with engine.begin() as connection:
-            connection.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+    empty_postgres(engine)
     engine.dispose()
+
+
+def make_pre_migration_database(engine):
+    """What create_all left behind: the baseline's tables and no version."""
+    with engine.begin() as connection:
+        command.upgrade(_config(connection), BASELINE)
+        connection.execute(text("DROP TABLE alembic_version"))
 
 
 def add_user(engine, email="kept@example.com"):
@@ -59,7 +73,7 @@ def test_upgrading_twice_keeps_data(engine):
 
 
 def test_a_database_from_before_migrations_is_adopted_with_its_data(engine):
-    Base.metadata.create_all(engine)
+    make_pre_migration_database(engine)
     add_user(engine)
 
     upgrade_database(engine)
@@ -69,7 +83,7 @@ def test_a_database_from_before_migrations_is_adopted_with_its_data(engine):
 
 
 def test_an_older_schema_is_refused_and_left_alone(engine):
-    Base.metadata.create_all(engine)
+    make_pre_migration_database(engine)
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE trips DROP COLUMN is_recurring"))
 

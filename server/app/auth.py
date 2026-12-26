@@ -1,11 +1,12 @@
-"""Authentication: magic-link login and bearer-token sessions.
+"""Authentication: guest accounts, emailed sign-in codes and bearer sessions.
 
-Deliberately email-provider-agnostic. Locally, no email is sent — the magic
-link is returned in the request-link response so a developer (or the app in dev
-mode) can complete login without an inbox. Setting an email sender via
-`EMAIL_SENDER` (a future hook) is all that stands between this and production.
+A guest gets an account of their own at once, tied to that phone. Signing in
+with an email sends a six-digit code when a sender is configured. Locally there
+is no inbox, so the API hands the sign-in token straight back instead; a
+deployed server must never do that, or anyone could sign in as anyone.
 """
 
+import hmac
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -17,20 +18,31 @@ from app import models
 from app.database import get_db
 
 LOGIN_TOKEN_TTL = timedelta(minutes=15)
+MAX_CODE_ATTEMPTS = 5
+MAX_CODES_PER_HOUR = 5
 
-# When no email provider is configured the API runs in "dev auth" mode and hands
-# the magic link straight back to the caller. A real deployment sets this.
-EMAIL_ENABLED = bool(os.getenv("EMAIL_SENDER"))
+# `.invalid` is reserved, so no real inbox can ever claim a guest's account.
+GUEST_DOMAIN = "guest.stepout.invalid"
+
+
+def is_deployed() -> bool:
+    """True on a public server. Render sets RENDER itself, as a backstop."""
+    return os.getenv("APP_ENV") == "production" or bool(os.getenv("RENDER"))
 
 
 def _new_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def normalise_email(email: str) -> str:
+    return email.strip().lower()
+
+
 def create_login_token(db: DbSession, email: str) -> models.LoginToken:
     token = models.LoginToken(
         token=_new_token(),
-        email=email.strip().lower(),
+        email=normalise_email(email),
+        code=f"{secrets.randbelow(1_000_000):06d}",
         expires_at=datetime.now(timezone.utc) + LOGIN_TOKEN_TTL,
     )
     db.add(token)
@@ -39,8 +51,67 @@ def create_login_token(db: DbSession, email: str) -> models.LoginToken:
     return token
 
 
+def check_code_rate(db: DbSession, email: str) -> None:
+    """Caps codes per address, which bounds both guessing and inbox spam."""
+    # Tokens carry their expiry, not their creation, so shift the window.
+    since = datetime.now(timezone.utc) - timedelta(hours=1) + LOGIN_TOKEN_TTL
+    recent = (
+        db.query(models.LoginToken)
+        .filter(
+            models.LoginToken.email == normalise_email(email),
+            models.LoginToken.expires_at > since,
+        )
+        .count()
+    )
+    if recent >= MAX_CODES_PER_HOUR:
+        raise HTTPException(status_code=429, detail="Too many codes requested")
+
+
+def consume_code(db: DbSession, email: str, code: str) -> models.User:
+    """Validate an emailed code and return (creating) its user."""
+    invalid = HTTPException(status_code=400, detail="Invalid or expired code")
+
+    # Only the newest code counts, so asking again retires the last one.
+    latest = (
+        db.query(models.LoginToken)
+        .filter(models.LoginToken.email == normalise_email(email))
+        .order_by(models.LoginToken.expires_at.desc())
+        .first()
+    )
+    if latest is None:
+        raise invalid
+
+    # Count the try before checking it, in one statement, so parallel guesses
+    # cannot share an attempt.
+    counted = (
+        db.query(models.LoginToken)
+        .filter(
+            models.LoginToken.token == latest.token,
+            models.LoginToken.attempts < MAX_CODE_ATTEMPTS,
+        )
+        .update(
+            {models.LoginToken.attempts: models.LoginToken.attempts + 1},
+            synchronize_session=False,
+        )
+    )
+    db.commit()
+    if not counted or not hmac.compare_digest(
+        (latest.code or "").encode(), code.strip().encode()
+    ):
+        raise invalid
+    return consume_login_token(db, latest.token)
+
+
+def create_guest(db: DbSession) -> models.User:
+    user = models.User(email=f"{secrets.token_hex(16)}@{GUEST_DOMAIN}")
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 def consume_login_token(db: DbSession, token: str) -> models.User:
-    """Validate a magic-link token and return (creating) its user.
+    """Validate a sign-in token and return (creating) its user.
 
     A token is single-use and time-limited; the user record is created on first
     successful login, so "register" and "log in" are the same action.
