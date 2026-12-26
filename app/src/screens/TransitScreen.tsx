@@ -250,11 +250,7 @@ export default function TransitScreen() {
         <TripSwitcher />
       </View>
 
-      <GuidanceCard
-        id="map"
-        title="Save the places that matter"
-        body="Add your Office, Home or gym. StepOut watches these places so it can remind you the moment you arrive or leave — no timers to set."
-      />
+      <GuidanceCard id="map" text="Save places you go often and see how far away they are." />
 
       <View style={styles.searchWrapper}>
         <PlaceSearch
@@ -442,7 +438,12 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     marginBottom: spacing.md,
   },
+  // Gives up height on a short screen, so the list card below it is never
+  // pushed under the floating nav.
   mapCard: {
+    flexBasis: 280,
+    flexShrink: 1,
+    minHeight: 140,
     borderRadius: radius.card,
     overflow: 'hidden',
     marginBottom: spacing.sm,
@@ -450,9 +451,10 @@ const styles = StyleSheet.create({
   },
   listCard: {
     flex: 1,
+    minHeight: 130,
   },
   mapSection: {
-    height: 280,
+    flex: 1,
   },
   map: {
     flex: 1,

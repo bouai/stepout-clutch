@@ -34,7 +34,7 @@ describe('App onboarding gate', () => {
     await waitFor(() => expect(view.queryByTestId('app-loading')).toBeNull());
     // The tab bar only exists on the far side of the gate. "Home" matches both
     // the tab label and the screen heading, hence getAllByText.
-    await waitFor(() => expect(view.getByText('Planner')).toBeTruthy());
+    await waitFor(() => expect(view.getByText('Get ready')).toBeTruthy());
     expect(view.getAllByText('Home').length).toBeGreaterThan(0);
     expect(view.getByText('Inventory')).toBeTruthy();
     expect(view.getByText('Map')).toBeTruthy();
@@ -49,6 +49,6 @@ describe('App onboarding gate', () => {
     const view = await render(<App />);
 
     await waitFor(() => expect(view.queryByTestId('app-loading')).toBeNull());
-    await waitFor(() => expect(view.getByText('Planner')).toBeTruthy());
+    await waitFor(() => expect(view.getByText('Get ready')).toBeTruthy());
   });
 });

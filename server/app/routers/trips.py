@@ -134,6 +134,14 @@ async def apply_template(
         condition = await fetch_condition(trip.latitude, trip.longitude)
         addition = templates.WEATHER_ADDITIONS.get(condition) if condition else None
         if addition is not None:
+            packed_item = models.InventoryItem(
+                name=addition.inventory.name,
+                category=addition.inventory.category,
+                trip_id=trip.id,
+                user_id=user.id,
+            )
+            db.add(packed_item)
+            db.flush()
             db.add(
                 models.ChecklistItem(
                     label=addition.checklist.label,
@@ -141,14 +149,7 @@ async def apply_template(
                     is_weather_triggered=True,
                     weather_condition=condition,
                     sort_order=checklist_added,
-                    trip_id=trip.id,
-                    user_id=user.id,
-                )
-            )
-            db.add(
-                models.InventoryItem(
-                    name=addition.inventory.name,
-                    category=addition.inventory.category,
+                    inventory_item_id=packed_item.id if addition.linked else None,
                     trip_id=trip.id,
                     user_id=user.id,
                 )
@@ -207,7 +208,10 @@ def reset_checklist(
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
 ):
-    """Uncheck every checklist item on a recurring trip for a new day.
+    """Untick everything on a recurring trip's list for a new day.
+
+    That is both its to-dos and its packed items: the app shows them as one
+    list, so clearing only half of it would start the day part-done.
 
     The client sends its own local date and calls this only when the trip's
     last reset predates today — the server has no clock the user's "day" agrees
@@ -225,6 +229,15 @@ def reset_checklist(
             models.ChecklistItem.is_checked.is_(True),
         )
         .update({models.ChecklistItem.is_checked: False}, synchronize_session=False)
+    )
+    reset_count += (
+        db.query(models.InventoryItem)
+        .filter(
+            models.InventoryItem.trip_id == trip_id,
+            models.InventoryItem.user_id == user.id,
+            models.InventoryItem.is_packed.is_(True),
+        )
+        .update({models.InventoryItem.is_packed: False}, synchronize_session=False)
     )
     trip.checklist_reset_on = date
     db.commit()

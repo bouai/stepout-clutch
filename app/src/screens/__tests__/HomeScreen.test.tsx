@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 
 import HomeScreen from '../HomeScreen';
@@ -71,7 +72,7 @@ describe('HomeScreen', () => {
     expect(view.getByText('5.1 km away')).toBeTruthy();
   });
 
-  it('shows one combined readiness figure with the sub-counts', async () => {
+  it('shows one combined readiness figure over one list', async () => {
     stubFetch(
       baseRoutes({
         checklist: [
@@ -92,12 +93,8 @@ describe('HomeScreen', () => {
       expect(view.getByTestId('home-ready-ring-fraction')).toBeTruthy()
     );
     expect(view.getByTestId('home-ready-ring-fraction').props.children).toBe('40%');
-    expect(view.getByTestId('home-checklist-count').props.children.join('')).toContain(
-      '1/3'
-    );
-    expect(view.getByTestId('home-packing-count').props.children.join('')).toContain(
-      '1/2'
-    );
+    expect(view.getByTestId('home-ready-count').props.children).toBe('2 of 5 ready');
+    expect(view.getByTestId('home-readiness-items')).toHaveTextContent('Umbrella, Charger, Cable');
   });
 
   it('shows the daily high and low when the API returns them', async () => {
@@ -233,5 +230,49 @@ describe('HomeScreen', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('shows what it last knew on return, instead of spinning again', async () => {
+    stubFetch(
+      baseRoutes({ checklist: [{ id: 1, label: 'Badge', category: 'other', isChecked: true }] })
+    );
+    const first = await renderWithProviders(<HomeScreen />);
+    await waitFor(() => expect(first.getByTestId('home-weather-summary')).toBeTruthy());
+    await waitFor(() => expect(first.getByTestId('home-up-next-empty')).toBeTruthy());
+    await first.unmount();
+
+    // Nothing answers this time, so anything on screen came from the cache.
+    (global.fetch as jest.Mock).mockImplementation(() => new Promise(() => {}));
+    const second = await renderWithProviders(<HomeScreen />);
+
+    expect(second.getByTestId('home-weather-summary')).toBeTruthy();
+    expect(second.getByTestId('home-ready-ring-fraction').props.children).toBe('100%');
+    expect(second.getByTestId('home-up-next-empty')).toBeTruthy();
+    expect(second.getByTestId('home-latest-alert-empty')).toBeTruthy();
+  });
+
+  it('says the list could not load rather than that there is nothing to do', async () => {
+    stubFetch([{ match: '/checklist-items', body: null, ok: false }, ...baseRoutes()]);
+    const view = await renderWithProviders(<HomeScreen />);
+
+    await waitFor(() => expect(view.getByTestId('home-ready-error')).toBeTruthy());
+    expect(view.queryByTestId('home-ready-empty')).toBeNull();
+  });
+
+  it('starts a commute over in the morning before counting what is ready', async () => {
+    await AsyncStorage.setItem('stepout_selected_trip_id', '7');
+    stubFetch([
+      { match: '/reset-checklist', body: { resetCount: 1, checklistResetOn: 'today' } },
+      ...baseRoutes({
+        trips: [{ id: 7, name: 'Office', isRecurring: true, checklistResetOn: '2020-01-01' }],
+      }),
+    ]);
+    await renderWithProviders(<HomeScreen />);
+
+    await waitFor(() => {
+      const calls = (global.fetch as jest.Mock).mock.calls.map((c) => String(c[0]));
+      expect(calls.some((url) => url.includes('/trips/7/reset-checklist'))).toBe(true);
+    });
+    await AsyncStorage.clear();
   });
 });

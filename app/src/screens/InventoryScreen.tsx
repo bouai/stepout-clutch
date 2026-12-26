@@ -9,12 +9,13 @@ import ScreenContainer from '../components/ScreenContainer';
 import Sheet from '../components/Sheet';
 import SwipeRow from '../components/SwipeRow';
 import TripSwitcher from '../components/TripSwitcher';
-import { Button, Checkbox, Chip, SectionLabel, TextField } from '../components/ui';
+import { Button, Chip, SectionLabel, TextField } from '../components/ui';
 import { useTripContext } from '../context/TripContext';
-import { useCachedResource, invalidateResource } from '../hooks/useCachedResource';
+import { useCachedResource } from '../hooks/useCachedResource';
 import { apiRequest, describeError } from '../api';
 import type { InventoryCategory, InventoryItem } from '../types/models';
 import { colors, radius, spacing } from '../theme';
+import { itemIcon } from '../utils/itemIcon';
 
 const INVENTORY_CATEGORIES: { value: InventoryCategory; label: string }[] = [
   { value: 'electronics', label: 'Electronics' },
@@ -23,28 +24,32 @@ const INVENTORY_CATEGORIES: { value: InventoryCategory; label: string }[] = [
   { value: 'other', label: 'Other' },
 ];
 
-const CATEGORY_ICON: Record<InventoryCategory, string> = {
-  electronics: '🔌',
-  documents: '📄',
-  'weather-gear': '🧥',
-  other: '📦',
-};
-
-async function patchInventoryItem(
-  id: number,
-  patch: Record<string, unknown>
-): Promise<InventoryItem> {
-  return apiRequest<InventoryItem>(`/inventory-items/${id}`, {
-    method: 'PATCH',
-    body: patch,
-  });
+/** Something you own, however many trips' lists it is on. */
+interface Essential {
+  key: string;
+  name: string;
+  category: InventoryCategory;
+  copies: InventoryItem[];
 }
 
-const inventoryPath = (tripId: number | null) =>
-  tripId !== null ? `/inventory-items?tripId=${tripId}` : '/inventory-items';
+/**
+ * Each trip keeps its own copy of an item, because each is packed separately.
+ * Here they are one thing you own, so copies with the same name are grouped.
+ */
+function groupEssentials(items: InventoryItem[]): Essential[] {
+  const byName = new Map<string, Essential>();
+  for (const item of items) {
+    const key = item.name.trim().toLowerCase();
+    const existing = byName.get(key);
+    if (existing) existing.copies.push(item);
+    else byName.set(key, { key, name: item.name, category: item.category, copies: [item] });
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
 
 export default function InventoryScreen() {
-  const { currentTripId } = useTripContext();
+  const { trips, currentTripId } = useTripContext();
+  const currentTrip = trips.find((trip) => trip.id === currentTripId);
 
   const {
     data,
@@ -52,14 +57,11 @@ export default function InventoryScreen() {
     error: loadError,
     refetch,
     mutate,
-  } = useCachedResource<InventoryItem[]>(
-    `inventory:${currentTripId ?? 'all'}`,
-    inventoryPath(currentTripId)
-  );
-  const items = data ?? [];
+  } = useCachedResource<InventoryItem[]>('inventory:all', '/inventory-items');
+  const essentials = groupEssentials(data ?? []);
 
   const [refreshing, setRefreshing] = useState(false);
-  const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
 
   const [modalVisible, setModalVisible] = useState(false);
   const [modalName, setModalName] = useState('');
@@ -72,7 +74,7 @@ export default function InventoryScreen() {
       ? 'loading'
       : fetchStatus === 'error'
         ? 'error'
-        : items.length === 0
+        : essentials.length === 0
           ? 'empty'
           : 'ready';
 
@@ -88,57 +90,68 @@ export default function InventoryScreen() {
     }, [refetch])
   );
 
-  function clearRowError(itemId: number) {
+  function setRowError(key: string, message: string | null) {
     setRowErrors((prev) => {
-      if (!(itemId in prev)) return prev;
       const next = { ...prev };
-      delete next[itemId];
+      if (message === null) delete next[key];
+      else next[key] = message;
       return next;
     });
   }
 
-  async function togglePacked(item: InventoryItem) {
-    const previousPacked = item.isPacked;
-    const nextPacked = !previousPacked;
+  function tripNames(essential: Essential): string[] {
+    return trips
+      .filter((trip) => essential.copies.some((copy) => copy.tripId === trip.id))
+      .map((trip) => trip.name);
+  }
 
-    clearRowError(item.id);
-    mutate((prev) =>
-      (prev ?? []).map((row) => (row.id === item.id ? { ...row, isPacked: nextPacked } : row))
-    );
-
+  async function addToTrip(essential: Essential) {
+    if (currentTripId === null) return;
+    setRowError(essential.key, null);
     try {
-      await patchInventoryItem(item.id, { isPacked: nextPacked });
-      invalidateResource('checklist:');
+      const created = await apiRequest<InventoryItem>('/inventory-items', {
+        method: 'POST',
+        body: {
+          name: essential.name,
+          category: essential.category,
+          quantity: essential.copies[0].quantity,
+          tripId: currentTripId,
+        },
+      });
+      mutate((prev) => [...(prev ?? []), created]);
     } catch {
-      mutate((prev) =>
-        (prev ?? []).map((row) =>
-          row.id === item.id ? { ...row, isPacked: previousPacked } : row
-        )
-      );
-      setRowErrors((prev) => ({ ...prev, [item.id]: 'Could not save change' }));
+      setRowError(essential.key, 'Could not add it to this trip');
     }
   }
 
-  function confirmDelete(item: InventoryItem) {
-    Alert.alert('Delete item?', `Delete "${item.name}"? This cannot be undone.`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => performDelete(item) },
-    ]);
+  function confirmDelete(essential: Essential) {
+    const lists = tripNames(essential);
+    Alert.alert(
+      'Delete item?',
+      `Delete "${essential.name}"?${
+        lists.length > 0 ? ` It also comes off the list for ${lists.join(', ')}.` : ''
+      } This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => performDelete(essential) },
+      ]
+    );
   }
 
-  async function performDelete(item: InventoryItem) {
-    const index = items.findIndex((row) => row.id === item.id);
-    clearRowError(item.id);
-    mutate((prev) => (prev ?? []).filter((row) => row.id !== item.id));
+  async function performDelete(essential: Essential) {
+    const ids = new Set(essential.copies.map((copy) => copy.id));
+    const previous = data ?? [];
+    setRowError(essential.key, null);
+    mutate((prev) => (prev ?? []).filter((item) => !ids.has(item.id)));
     try {
-      await apiRequest<void>(`/inventory-items/${item.id}`, { method: 'DELETE' });
+      await Promise.all(
+        [...ids].map((id) => apiRequest<void>(`/inventory-items/${id}`, { method: 'DELETE' }))
+      );
     } catch {
-      mutate((prev) => {
-        const next = [...(prev ?? [])];
-        next.splice(index, 0, item);
-        return next;
-      });
-      setRowErrors((prev) => ({ ...prev, [item.id]: 'Could not delete' }));
+      mutate(() => previous);
+      setRowError(essential.key, 'Could not delete');
+      // Some copies may be gone; let the server say which.
+      refetch();
     }
   }
 
@@ -181,7 +194,6 @@ export default function InventoryScreen() {
   }
 
   const canSubmitModal = modalName.trim().length > 0 && modalCategory !== null;
-  const packedCount = items.filter((i) => i.isPacked).length;
 
   return (
     <ScreenContainer
@@ -192,23 +204,21 @@ export default function InventoryScreen() {
     >
       <TripSwitcher />
 
-      <GuidanceCard
-        id="inventory"
-        title="Your reusable essentials"
-        body="These are the things you own. Trips reference them to build a packing list — so you set them up once and never think about them again."
-      />
+      <GuidanceCard id="inventory" text="Things you own. Add one to a trip and it joins that list." />
 
       <View style={styles.summaryRow}>
         <Text style={styles.summaryTitle}>Your essentials</Text>
         <Pressable style={styles.addPill} onPress={openAddModal} testID="add-item-button">
-          <Text style={styles.addPillText}>＋ Add</Text>
+          <Text style={styles.addPillText}>＋ New item</Text>
         </Pressable>
       </View>
 
       <GlassCard style={styles.listCard} tone="hero">
         {status === 'ready' && (
-          <Text style={styles.packedSummary}>
-            {packedCount} of {items.length} packed
+          <Text style={styles.summary} testID="inventory-hint">
+            {currentTrip
+              ? `Add anything here to your ${currentTrip.name} list.`
+              : 'Pick a trip above to add these to its list.'}
           </Text>
         )}
         {status !== 'ready' && (
@@ -226,37 +236,58 @@ export default function InventoryScreen() {
           </View>
         )}
         {status === 'ready' &&
-          items.map((item) => (
-            <View key={item.id} style={styles.row}>
-              <SwipeRow onDelete={() => confirmDelete(item)} testID={`item-${item.id}`}>
-                <View style={styles.rowMain}>
-                  <Checkbox
-                    checked={item.isPacked}
-                    onPress={() => togglePacked(item)}
-                    testID={`checkbox-${item.id}`}
-                  />
-                  <Text style={styles.rowIcon}>{CATEGORY_ICON[item.category]}</Text>
-                  <Text style={item.isPacked ? styles.nameChecked : styles.name}>
-                    {item.name}
+          essentials.map((essential) => {
+            const lists = tripNames(essential);
+            const onThisTrip = essential.copies.some((copy) => copy.tripId === currentTripId);
+            return (
+              <View key={essential.key} style={styles.row}>
+                <SwipeRow
+                  onDelete={() => confirmDelete(essential)}
+                  testID={`item-${essential.copies[0].id}`}
+                >
+                  <View style={styles.rowMain}>
+                    <Text style={styles.rowIcon}>
+                      {itemIcon(essential.name, essential.category)}
+                    </Text>
+                    <View style={styles.rowText}>
+                      <Text style={styles.name}>{essential.name}</Text>
+                      {lists.length > 0 && (
+                        <Text style={styles.lists}>{lists.join(', ')}</Text>
+                      )}
+                    </View>
+                    {currentTrip &&
+                      (onThisTrip ? (
+                        <Text style={styles.onList}>✓ On list</Text>
+                      ) : (
+                        <Pressable
+                          style={styles.addPill}
+                          onPress={() => addToTrip(essential)}
+                          testID={`add-to-trip-${essential.copies[0].id}`}
+                          accessibilityLabel={`Add ${essential.name} to ${currentTrip.name}`}
+                        >
+                          <Text style={styles.addPillText}>＋ Add</Text>
+                        </Pressable>
+                      ))}
+                  </View>
+                </SwipeRow>
+                {rowErrors[essential.key] && (
+                  <Text
+                    style={styles.rowError}
+                    testID={`row-error-${essential.copies[0].id}`}
+                  >
+                    {rowErrors[essential.key]}
                   </Text>
-                  {item.quantity > 1 && (
-                    <Text style={styles.qty}>×{item.quantity}</Text>
-                  )}
-                </View>
-              </SwipeRow>
-              {rowErrors[item.id] && (
-                <Text style={styles.rowError} testID={`row-error-${item.id}`}>
-                  {rowErrors[item.id]}
-                </Text>
-              )}
-            </View>
-          ))}
+                )}
+              </View>
+            );
+          })}
       </GlassCard>
 
       <Sheet
         visible={modalVisible}
         onClose={closeAddModal}
         title="Add an item"
+        subtitle={currentTrip ? `It also goes on your ${currentTrip.name} list.` : undefined}
         testID="inventory-add-sheet"
         footer={
           <>
@@ -341,11 +372,10 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     marginBottom: spacing.md,
   },
-  packedSummary: {
+  summary: {
     fontSize: 13,
     color: colors.textSecondary,
     marginBottom: spacing.sm,
-    fontWeight: '600',
   },
   emptyCta: {
     marginTop: spacing.md,
@@ -363,21 +393,22 @@ const styles = StyleSheet.create({
   rowIcon: {
     fontSize: 18,
   },
-  name: {
+  rowText: {
     flex: 1,
+  },
+  name: {
     color: colors.textPrimary,
     fontSize: 15,
   },
-  nameChecked: {
-    flex: 1,
-    fontSize: 15,
-    textDecorationLine: 'line-through',
-    color: colors.textTertiary,
-  },
-  qty: {
+  lists: {
     color: colors.textSecondary,
-    fontWeight: '700',
-    fontSize: 14,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  onList: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
   },
   rowError: {
     fontSize: 12,

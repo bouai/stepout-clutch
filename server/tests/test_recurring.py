@@ -86,3 +86,23 @@ def test_recurring_flag_can_be_toggled(client):
     updated = client.patch(f"/trips/{trip['id']}", json={"isRecurring": True})
     assert updated.status_code == 200
     assert updated.json()["isRecurring"] is True
+
+
+def test_reset_unpacks_the_trips_items_too(client):
+    commute = make_trip(client)
+    other = client.post("/trips", json={"name": "Weekend"}).json()
+    for trip in (commute, other):
+        client.post(
+            "/inventory-items",
+            json={"name": "Laptop", "category": "electronics",
+                  "tripId": trip["id"], "isPacked": True},
+        )
+
+    result = client.post(f"/trips/{commute['id']}/reset-checklist?date=2026-08-18").json()
+
+    assert result["resetCount"] == 1
+    packed = {
+        trip["name"]: client.get(f"/inventory-items?tripId={trip['id']}").json()[0]["isPacked"]
+        for trip in (commute, other)
+    }
+    assert packed == {"Infosys Noida": False, "Weekend": True}

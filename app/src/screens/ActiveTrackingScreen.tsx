@@ -1,3 +1,4 @@
+import { useFocusEffect } from '@react-navigation/native';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import { useCallback, useEffect, useState } from 'react';
@@ -28,6 +29,7 @@ import { Button, Checkbox, Chip, SectionLabel, TextField } from '../components/u
 import { apiRequest, describeError } from '../api';
 import { startGeofencing } from '../geofencing';
 import { useTripContext } from '../context/TripContext';
+import { useCachedResource } from '../hooks/useCachedResource';
 import type { GeofenceTrigger, GeofenceTriggerType } from '../types/models';
 import { cardShadow, colors, radius, spacing } from '../theme';
 
@@ -52,9 +54,19 @@ export default function ActiveTrackingScreen() {
   const [trackingStatus, setTrackingStatus] = useState<TrackingStatus>('checking');
   const [trackingDetail, setTrackingDetail] = useState<string | null>(null);
 
-  const [triggers, setTriggers] = useState<GeofenceTrigger[]>([]);
-  const [listStatus, setListStatus] = useState<LoadStatus>('loading');
-  const [listError, setListError] = useState<string | null>(null);
+  const {
+    data: triggerData,
+    status: triggerFetch,
+    error: listError,
+    refetch: refetchTriggers,
+    mutate: mutateTriggers,
+  } = useCachedResource<GeofenceTrigger[]>(
+    `triggers:${currentTripId ?? 'all'}`,
+    currentTripId !== null ? `/geofence-triggers?tripId=${currentTripId}` : '/geofence-triggers'
+  );
+  const triggers = triggerData ?? [];
+  const listStatus: LoadStatus =
+    triggerFetch === 'ready' && triggers.length === 0 ? 'empty' : triggerFetch;
   const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
 
   const [pendingLocation, setPendingLocation] = useState<Coordinate | null>(null);
@@ -65,39 +77,11 @@ export default function ActiveTrackingScreen() {
   const [modalError, setModalError] = useState<string | null>(null);
   const [modalSubmitting, setModalSubmitting] = useState(false);
 
-  const loadTriggers = useCallback(
-    async (isCancelled: () => boolean) => {
-      try {
-        const data = await apiRequest<GeofenceTrigger[]>('/geofence-triggers', {
-          query: { tripId: currentTripId },
-        });
-        if (!isCancelled()) {
-          setTriggers(data);
-          setListError(null);
-          setListStatus(data.length === 0 ? 'empty' : 'ready');
-        }
-      } catch (error) {
-        if (!isCancelled()) {
-          setListError(describeError(error));
-          setListStatus('error');
-        }
-      }
-    },
-    [currentTripId]
+  useFocusEffect(
+    useCallback(() => {
+      refetchTriggers();
+    }, [refetchTriggers])
   );
-
-  function retryTriggers() {
-    setListStatus('loading');
-    loadTriggers(() => false);
-  }
-
-  useEffect(() => {
-    let cancelled = false;
-    loadTriggers(() => cancelled);
-    return () => {
-      cancelled = true;
-    };
-  }, [loadTriggers]);
 
   // Keeps the map's "you are here" marker current. Purely cosmetic now —
   // trigger evaluation moved to the OS and no longer depends on this running.
@@ -167,10 +151,13 @@ export default function ActiveTrackingScreen() {
     );
   }, []);
 
+  // Every focus refetches the zones, usually to the same answer. Compare what
+  // the OS would be told, so it is only re-registered when that changes.
+  const loaded = triggerFetch === 'ready' && triggerData !== undefined;
+  const activeZones = JSON.stringify(triggers.filter((trigger) => trigger.isActive));
   useEffect(() => {
-    if (listStatus !== 'ready' && listStatus !== 'empty') return;
-    syncGeofences(triggers.filter((trigger) => trigger.isActive));
-  }, [listStatus, triggers, syncGeofences]);
+    if (loaded) syncGeofences(JSON.parse(activeZones));
+  }, [loaded, activeZones, syncGeofences]);
 
   /** Pre-fills the zone form from a search result, skipping the map tap. */
   function handlePlaceSelected(place: Place) {
@@ -205,8 +192,8 @@ export default function ActiveTrackingScreen() {
     const nextActive = !previousActive;
 
     clearRowError(trigger.id);
-    setTriggers((prev) =>
-      prev.map((row) =>
+    mutateTriggers((prev) =>
+      (prev ?? []).map((row) =>
         row.id === trigger.id ? { ...row, isActive: nextActive } : row
       )
     );
@@ -217,8 +204,8 @@ export default function ActiveTrackingScreen() {
         body: { isActive: nextActive },
       });
     } catch {
-      setTriggers((prev) =>
-        prev.map((row) =>
+      mutateTriggers((prev) =>
+        (prev ?? []).map((row) =>
           row.id === trigger.id ? { ...row, isActive: previousActive } : row
         )
       );
@@ -245,16 +232,15 @@ export default function ActiveTrackingScreen() {
     const index = triggers.findIndex((row) => row.id === trigger.id);
 
     clearRowError(trigger.id);
-    setTriggers((prev) => prev.filter((row) => row.id !== trigger.id));
+    mutateTriggers((prev) => (prev ?? []).filter((row) => row.id !== trigger.id));
 
     try {
       await apiRequest<void>(`/geofence-triggers/${trigger.id}`, {
         method: 'DELETE',
       });
-      if (triggers.length === 1) setListStatus('empty');
     } catch {
-      setTriggers((prev) => {
-        const next = [...prev];
+      mutateTriggers((prev) => {
+        const next = [...(prev ?? [])];
         next.splice(index, 0, trigger);
         return next;
       });
@@ -289,8 +275,7 @@ export default function ActiveTrackingScreen() {
           ...(currentTripId !== null ? { tripId: currentTripId } : {}),
         },
       });
-      setTriggers((prev) => [...prev, created]);
-      setListStatus('ready');
+      mutateTriggers((prev) => [...(prev ?? []), created]);
       closeCreateModal();
     } catch (error) {
       setModalError(describeError(error));
@@ -310,11 +295,7 @@ export default function ActiveTrackingScreen() {
         <TripSwitcher />
       </View>
 
-      <GuidanceCard
-        id="tracking"
-        title="Automatic arrival & departure alerts"
-        body="Draw a zone around a place and StepOut notifies you the moment you enter or leave it — great for 'grab your badge' as you reach the office."
-      />
+      <GuidanceCard id="tracking" text="Draw a zone to get an alert when you arrive or leave." />
 
       <View style={styles.searchWrapper}>
         <PlaceSearch
@@ -398,7 +379,7 @@ export default function ActiveTrackingScreen() {
           status={listStatus}
           emptyMessage="No alert zones yet. Tap the map or search a place to draw your first zone."
           errorMessage={listError ?? undefined}
-          onRetry={retryTriggers}
+          onRetry={refetchTriggers}
           testIDPrefix="triggers"
         />
         {listStatus === 'ready' &&
@@ -546,7 +527,12 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     marginBottom: spacing.md,
   },
+  // Gives up height on a short screen, so the list card below it is never
+  // pushed under the floating nav.
   mapCard: {
+    flexBasis: 280,
+    flexShrink: 1,
+    minHeight: 140,
     borderRadius: radius.card,
     overflow: 'hidden',
     marginBottom: spacing.sm,
@@ -554,9 +540,10 @@ const styles = StyleSheet.create({
   },
   listCard: {
     flex: 1,
+    minHeight: 130,
   },
   mapSection: {
-    height: 280,
+    flex: 1,
   },
   map: {
     flex: 1,

@@ -3,6 +3,10 @@ import { useCallback, useEffect, useState } from 'react';
 
 const STORAGE_KEY = 'stepout_guidance_dismissed_v1';
 
+/** Every coach card in the app. */
+export type GuidanceId = 'home' | 'planner' | 'map' | 'tracking' | 'inventory';
+const ALL_IDS: GuidanceId[] = ['home', 'planner', 'map', 'tracking', 'inventory'];
+
 /**
  * Tracks which one-time contextual coach cards a user has dismissed, persisted
  * across launches. Each guidance card has a stable id; once dismissed it never
@@ -32,7 +36,7 @@ async function persist() {
   }
 }
 
-export function useGuidance(id: string) {
+export function useGuidance(id: GuidanceId) {
   const [ready, setReady] = useState(cache !== null);
   const [dismissed, setDismissed] = useState(() => cache?.has(id) ?? false);
 
@@ -60,6 +64,16 @@ export function useGuidance(id: string) {
   }, [id]);
 
   return { ready, dismissed, dismiss };
+}
+
+/**
+ * Hides every card. Called when someone finishes the guided setup, which has
+ * just explained the same things; skipping setup leaves the cards in place.
+ */
+export async function dismissAllGuidance() {
+  cache = new Set<string>(ALL_IDS);
+  listeners.forEach((l) => l());
+  await persist();
 }
 
 /** Reset all guidance (used by the "Replay tips" affordance in Settings). */

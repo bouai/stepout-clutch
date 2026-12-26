@@ -21,25 +21,45 @@ import GuidanceCard from '../components/GuidanceCard';
 import { Button, Checkbox, Chip, SectionLabel, TextField } from '../components/ui';
 import { apiRequest, describeError } from '../api';
 import { useTripContext } from '../context/TripContext';
-import { useCachedResource, invalidateResource } from '../hooks/useCachedResource';
+import { useCachedResource } from '../hooks/useCachedResource';
 import type {
   ChecklistCategory,
   ChecklistItem,
+  InventoryCategory,
   InventoryItem,
   Weather,
 } from '../types/models';
 import { colors, radius, spacing } from '../theme';
+import { buildReadyList, weatherTodoFor, type ReadyRow } from '../utils/readyList';
 
 const DEFAULT_LATITUDE = 28.6139;
 const DEFAULT_LONGITUDE = 77.209;
 
 type WeatherStatus = 'loading' | 'ready' | 'unavailable';
 
-const CHECKLIST_CATEGORIES: { value: ChecklistCategory; label: string }[] = [
-  { value: 'weather', label: 'Weather' },
-  { value: 'routine', label: 'Routine' },
-  { value: 'documents', label: 'Documents' },
-  { value: 'other', label: 'Other' },
+type Kind = ReadyRow['kind'];
+
+const CATEGORIES: {
+  todo: { value: ChecklistCategory; label: string }[];
+  pack: { value: InventoryCategory; label: string }[];
+} = {
+  todo: [
+    { value: 'weather', label: 'Weather' },
+    { value: 'routine', label: 'Routine' },
+    { value: 'documents', label: 'Documents' },
+    { value: 'other', label: 'Other' },
+  ],
+  pack: [
+    { value: 'electronics', label: 'Electronics' },
+    { value: 'documents', label: 'Documents' },
+    { value: 'weather-gear', label: 'Weather gear' },
+    { value: 'other', label: 'Other' },
+  ],
+};
+
+const SECTIONS: { kind: Kind; title: string }[] = [
+  { kind: 'todo', title: 'To do' },
+  { kind: 'pack', title: 'To pack' },
 ];
 
 async function resolveCoordinates(): Promise<{
@@ -63,18 +83,12 @@ async function resolveCoordinates(): Promise<{
   }
 }
 
-async function patchChecklistItem(
-  id: number,
-  patch: Record<string, unknown>
-): Promise<ChecklistItem> {
-  return apiRequest<ChecklistItem>(`/checklist-items/${id}`, {
-    method: 'PATCH',
-    body: patch,
-  });
-}
+const rowPath = (row: ReadyRow) =>
+  row.kind === 'todo' ? `/checklist-items/${row.id}` : `/inventory-items/${row.id}`;
 
 export default function PlannerScreen() {
-  const { currentTripId, maybeResetChecklist } = useTripContext();
+  const { trips, currentTripId, maybeResetChecklist } = useTripContext();
+  const currentTrip = trips.find((trip) => trip.id === currentTripId);
 
   const [weather, setWeather] = useState<Weather | null>(null);
   const [weatherStatus, setWeatherStatus] = useState<WeatherStatus>('loading');
@@ -91,6 +105,8 @@ export default function PlannerScreen() {
   );
   const {
     data: inventoryData,
+    status: inventoryFetch,
+    error: inventoryError,
     refetch: refetchInventory,
     mutate: mutateInventory,
   } = useCachedResource<InventoryItem[]>(
@@ -99,24 +115,30 @@ export default function PlannerScreen() {
   );
   const checklistItems = checklistData ?? [];
   const inventoryItems = inventoryData ?? [];
+  const rows = buildReadyList(checklistItems, inventoryItems);
   const [refreshing, setRefreshing] = useState(false);
 
-  const checklistStatus: LoadStatus =
-    checklistFetch === 'loading'
+  // Half a list would read as the whole one, so wait for both and fail if
+  // either did.
+  const fetches = [checklistFetch, inventoryFetch];
+  const listStatus: LoadStatus = fetches.includes('error')
+    ? 'error'
+    : fetches.includes('loading')
       ? 'loading'
-      : checklistFetch === 'error'
-        ? 'error'
-        : checklistItems.length === 0
-          ? 'empty'
-          : 'ready';
+      : rows.length === 0
+        ? 'empty'
+        : 'ready';
 
-  const [editingItemId, setEditingItemId] = useState<number | null>(null);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState('');
-  const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
 
   const [modalVisible, setModalVisible] = useState(false);
   const [modalLabel, setModalLabel] = useState('');
-  const [modalCategory, setModalCategory] = useState<ChecklistCategory | null>(null);
+  const [modalKind, setModalKind] = useState<Kind>('todo');
+  const [modalCategory, setModalCategory] = useState<ChecklistCategory | InventoryCategory>(
+    'other'
+  );
   const [modalError, setModalError] = useState<string | null>(null);
   const [modalSubmitting, setModalSubmitting] = useState(false);
 
@@ -162,98 +184,134 @@ export default function PlannerScreen() {
     }, [refreshLists])
   );
 
-  function clearRowError(itemId: number) {
+  async function retry() {
+    await Promise.all([refetchChecklist(), refetchInventory()]);
+  }
+
+  function clearRowError(key: string) {
     setRowErrors((prev) => {
-      if (!(itemId in prev)) return prev;
+      if (!(key in prev)) return prev;
       const next = { ...prev };
-      delete next[itemId];
+      delete next[key];
       return next;
     });
   }
 
-  function setLinkedInventoryPacked(inventoryItemId: number | null, isPacked: boolean) {
-    if (inventoryItemId === null) return;
+  function failRow(key: string, message: string) {
+    setRowErrors((prev) => ({ ...prev, [key]: message }));
+  }
+
+  /** Applies a tick locally, along with anything linked to it, as the API does. */
+  function applyDone(row: ReadyRow, done: boolean) {
+    if (row.kind === 'todo') {
+      const linkedId = checklistItems.find((item) => item.id === row.id)?.inventoryItemId;
+      mutateChecklist((prev) =>
+        (prev ?? []).map((item) => (item.id === row.id ? { ...item, isChecked: done } : item))
+      );
+      if (linkedId != null) {
+        mutateInventory((prev) =>
+          (prev ?? []).map((item) => (item.id === linkedId ? { ...item, isPacked: done } : item))
+        );
+      }
+      return;
+    }
     mutateInventory((prev) =>
-      (prev ?? []).map((row) => (row.id === inventoryItemId ? { ...row, isPacked } : row))
+      (prev ?? []).map((item) => (item.id === row.id ? { ...item, isPacked: done } : item))
+    );
+    mutateChecklist((prev) =>
+      (prev ?? []).map((item) =>
+        item.inventoryItemId === row.id ? { ...item, isChecked: done } : item
+      )
     );
   }
 
-  async function toggleChecked(item: ChecklistItem) {
-    const previousChecked = item.isChecked;
-    const nextChecked = !previousChecked;
-
-    clearRowError(item.id);
-    mutateChecklist((prev) =>
-      (prev ?? []).map((row) => (row.id === item.id ? { ...row, isChecked: nextChecked } : row))
-    );
-    setLinkedInventoryPacked(item.inventoryItemId, nextChecked);
-
+  async function toggleDone(row: ReadyRow) {
+    clearRowError(row.key);
+    applyDone(row, !row.done);
     try {
-      await patchChecklistItem(item.id, { isChecked: nextChecked });
-      invalidateResource('inventory:');
+      await apiRequest(rowPath(row), {
+        method: 'PATCH',
+        body: row.kind === 'todo' ? { isChecked: !row.done } : { isPacked: !row.done },
+      });
     } catch {
-      mutateChecklist((prev) =>
-        (prev ?? []).map((row) =>
-          row.id === item.id ? { ...row, isChecked: previousChecked } : row
-        )
-      );
-      setLinkedInventoryPacked(item.inventoryItemId, previousChecked);
-      setRowErrors((prev) => ({ ...prev, [item.id]: 'Could not save change' }));
+      applyDone(row, row.done);
+      failRow(row.key, 'Could not save change');
     }
   }
 
-  function beginLabelEdit(item: ChecklistItem) {
-    clearRowError(item.id);
-    setEditingItemId(item.id);
-    setEditingLabel(item.label);
+  function beginLabelEdit(row: ReadyRow) {
+    clearRowError(row.key);
+    setEditingKey(row.key);
+    setEditingLabel(row.label);
   }
 
-  async function commitLabelEdit(item: ChecklistItem) {
+  function applyLabel(row: ReadyRow, label: string) {
+    if (row.kind === 'todo') {
+      mutateChecklist((prev) =>
+        (prev ?? []).map((item) => (item.id === row.id ? { ...item, label } : item))
+      );
+    } else {
+      mutateInventory((prev) =>
+        (prev ?? []).map((item) => (item.id === row.id ? { ...item, name: label } : item))
+      );
+    }
+  }
+
+  async function commitLabelEdit(row: ReadyRow) {
     const trimmed = editingLabel.trim();
-    setEditingItemId(null);
-    if (trimmed.length === 0 || trimmed === item.label) return;
+    setEditingKey(null);
+    if (trimmed.length === 0 || trimmed === row.label) return;
 
-    const previousLabel = item.label;
-    mutateChecklist((prev) =>
-      (prev ?? []).map((row) => (row.id === item.id ? { ...row, label: trimmed } : row))
-    );
-
+    applyLabel(row, trimmed);
     try {
-      await patchChecklistItem(item.id, { label: trimmed });
+      await apiRequest(rowPath(row), {
+        method: 'PATCH',
+        body: row.kind === 'todo' ? { label: trimmed } : { name: trimmed },
+      });
     } catch {
-      mutateChecklist((prev) =>
-        (prev ?? []).map((row) => (row.id === item.id ? { ...row, label: previousLabel } : row))
-      );
-      setRowErrors((prev) => ({ ...prev, [item.id]: 'Could not save change' }));
+      applyLabel(row, row.label);
+      failRow(row.key, 'Could not save change');
     }
   }
 
-  function confirmDelete(item: ChecklistItem) {
-    Alert.alert('Delete item?', `Delete "${item.label}"? This cannot be undone.`, [
+  function confirmDelete(row: ReadyRow) {
+    Alert.alert('Delete item?', `Delete "${row.label}"? This cannot be undone.`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => performDelete(item) },
+      { text: 'Delete', style: 'destructive', onPress: () => performDelete(row) },
     ]);
   }
 
-  async function performDelete(item: ChecklistItem) {
-    const index = checklistItems.findIndex((row) => row.id === item.id);
-    clearRowError(item.id);
-    mutateChecklist((prev) => (prev ?? []).filter((row) => row.id !== item.id));
+  async function performDelete(row: ReadyRow) {
+    clearRowError(row.key);
+    // An umbrella row also stands in for "Pack an umbrella". Remove both, or
+    // the to-do would surface as the row it replaced disappears.
+    const item =
+      row.kind === 'pack' ? inventoryItems.find((candidate) => candidate.id === row.id) : undefined;
+    const todoId = row.kind === 'todo' ? row.id : item && weatherTodoFor(item, checklistItems)?.id;
+
+    const previousChecklist = checklistItems;
+    const previousInventory = inventoryItems;
+    mutateChecklist((prev) => (prev ?? []).filter((todo) => todo.id !== todoId));
+    if (row.kind === 'pack') {
+      mutateInventory((prev) => (prev ?? []).filter((candidate) => candidate.id !== row.id));
+    }
     try {
-      await apiRequest<void>(`/checklist-items/${item.id}`, { method: 'DELETE' });
+      await apiRequest<void>(rowPath(row), { method: 'DELETE' });
+      if (row.kind === 'pack' && todoId !== undefined) {
+        await apiRequest<void>(`/checklist-items/${todoId}`, { method: 'DELETE' });
+      }
     } catch {
-      mutateChecklist((prev) => {
-        const next = [...(prev ?? [])];
-        next.splice(index, 0, item);
-        return next;
-      });
-      setRowErrors((prev) => ({ ...prev, [item.id]: 'Could not delete' }));
+      mutateChecklist(() => previousChecklist);
+      mutateInventory(() => previousInventory);
+      failRow(row.key, 'Could not delete');
+      retry();
     }
   }
 
   function openAddModal() {
     setModalLabel('');
-    setModalCategory(null);
+    setModalKind('todo');
+    setModalCategory('other');
     setModalError(null);
     setModalVisible(true);
   }
@@ -261,26 +319,31 @@ export default function PlannerScreen() {
   function closeAddModal() {
     setModalVisible(false);
     setModalLabel('');
-    setModalCategory(null);
+    setModalCategory('other');
     setModalError(null);
   }
 
   async function submitAddItem() {
     const trimmed = modalLabel.trim();
-    if (trimmed.length === 0 || modalCategory === null) return;
+    if (trimmed.length === 0) return;
 
     setModalSubmitting(true);
     setModalError(null);
     try {
-      const created = await apiRequest<ChecklistItem>('/checklist-items', {
-        method: 'POST',
-        body: {
-          label: trimmed,
-          category: modalCategory,
-          ...(currentTripId !== null ? { tripId: currentTripId } : {}),
-        },
-      });
-      mutateChecklist((prev) => [...(prev ?? []), created]);
+      const scope = currentTripId !== null ? { tripId: currentTripId } : {};
+      if (modalKind === 'todo') {
+        const created = await apiRequest<ChecklistItem>('/checklist-items', {
+          method: 'POST',
+          body: { label: trimmed, category: modalCategory, ...scope },
+        });
+        mutateChecklist((prev) => [...(prev ?? []), created]);
+      } else {
+        const created = await apiRequest<InventoryItem>('/inventory-items', {
+          method: 'POST',
+          body: { name: trimmed, category: modalCategory, ...scope },
+        });
+        mutateInventory((prev) => [...(prev ?? []), created]);
+      }
       closeAddModal();
     } catch (error) {
       setModalError(describeError(error));
@@ -289,23 +352,62 @@ export default function PlannerScreen() {
     }
   }
 
-  const canSubmitModal = modalLabel.trim().length > 0 && modalCategory !== null;
-  const doneCount = checklistItems.filter((i) => i.isChecked).length;
+  const canSubmitModal = modalLabel.trim().length > 0;
+  const doneCount = rows.filter((row) => row.done).length;
+
+  function renderRow(row: ReadyRow) {
+    return (
+      <View key={row.key} style={styles.checklistRow}>
+        <SwipeRow onDelete={() => confirmDelete(row)} testID={row.key}>
+          <View style={styles.checklistRowMain}>
+            <Checkbox
+              checked={row.done}
+              onPress={() => toggleDone(row)}
+              testID={`checkbox-${row.key}`}
+            />
+            {row.icon && <Text style={styles.rowIcon}>{row.icon}</Text>}
+            {editingKey === row.key ? (
+              <TextInput
+                style={styles.labelInput}
+                value={editingLabel}
+                onChangeText={setEditingLabel}
+                onBlur={() => commitLabelEdit(row)}
+                onSubmitEditing={() => commitLabelEdit(row)}
+                autoFocus
+                testID={`label-input-${row.key}`}
+              />
+            ) : (
+              <Pressable style={styles.labelPressable} onPress={() => beginLabelEdit(row)}>
+                <Text style={row.done ? styles.labelChecked : styles.label}>{row.label}</Text>
+              </Pressable>
+            )}
+            {row.quantity > 1 && <Text style={styles.quantity}>×{row.quantity}</Text>}
+            {weatherStatus === 'ready' && weather && row.weather === weather.condition && (
+              <View style={styles.todayTag}>
+                <Text style={styles.todayTagText}>Today</Text>
+              </View>
+            )}
+          </View>
+        </SwipeRow>
+        {rowErrors[row.key] && (
+          <Text style={styles.rowError} testID={`row-error-${row.key}`}>
+            {rowErrors[row.key]}
+          </Text>
+        )}
+      </View>
+    );
+  }
 
   return (
     <ScreenContainer
-      title="Planner"
+      title="Get ready"
       onRefresh={handleRefresh}
       refreshing={refreshing}
       testID="planner-scroll"
     >
       <TripSwitcher />
 
-      <GuidanceCard
-        id="planner"
-        title="This is where you get ready"
-        body="Tick items off as you prepare. StepOut suggests weather-aware items, and packing stays in sync with your inventory."
-      />
+      <GuidanceCard id="planner" text="Everything to do and pack for this trip. Tick it off as you go." />
 
       {weatherStatus === 'ready' && weather && (
         <GlassCard style={styles.weatherStrip}>
@@ -319,9 +421,9 @@ export default function PlannerScreen() {
       <GlassCard style={styles.checklistCard} tone="hero">
         <View style={styles.checklistHeader}>
           <View>
-            <Text style={styles.sectionTitle}>Checklist</Text>
-            <Text style={styles.progressText}>
-              {doneCount} of {checklistItems.length} done
+            <Text style={styles.sectionTitle}>{currentTrip?.name ?? 'All trips'}</Text>
+            <Text style={styles.progressText} testID="ready-progress">
+              {`${doneCount} of ${rows.length} ready`}
             </Text>
           </View>
           <Pressable style={styles.addPill} onPress={openAddModal} testID="add-item-button">
@@ -331,82 +433,30 @@ export default function PlannerScreen() {
 
         <View style={styles.checklistSection}>
           <ListState
-            status={checklistStatus}
-            emptyMessage="No checklist items yet — add one or create a trip to get a starter list."
-            errorMessage={checklistError ?? undefined}
-            onRetry={refetchChecklist}
+            status={listStatus}
+            emptyMessage="Nothing to get ready yet. Add something, or create a trip to get a starter list."
+            errorMessage={checklistError ?? inventoryError ?? undefined}
+            onRetry={retry}
             testIDPrefix="checklist"
           />
-          {checklistStatus === 'ready' &&
-            checklistItems.map((item) => (
-              <View key={item.id} style={styles.checklistRow}>
-                <SwipeRow onDelete={() => confirmDelete(item)} testID={`item-${item.id}`}>
-                  <View style={styles.checklistRowMain}>
-                    <Checkbox
-                      checked={item.isChecked}
-                      onPress={() => toggleChecked(item)}
-                      testID={`checkbox-${item.id}`}
-                    />
-                    {editingItemId === item.id ? (
-                      <TextInput
-                        style={styles.labelInput}
-                        value={editingLabel}
-                        onChangeText={setEditingLabel}
-                        onBlur={() => commitLabelEdit(item)}
-                        onSubmitEditing={() => commitLabelEdit(item)}
-                        autoFocus
-                        testID={`label-input-${item.id}`}
-                      />
-                    ) : (
-                      <Pressable
-                        style={styles.labelPressable}
-                        onPress={() => beginLabelEdit(item)}
-                      >
-                        <Text style={item.isChecked ? styles.labelChecked : styles.label}>
-                          {item.label}
-                        </Text>
-                      </Pressable>
-                    )}
-
-                    {weatherStatus === 'ready' &&
-                      weather &&
-                      item.weatherCondition === weather.condition && (
-                        <View style={styles.todayTag}>
-                          <Text style={styles.todayTagText}>Today</Text>
-                        </View>
-                      )}
-
-                    {item.inventoryItemId !== null &&
-                      (() => {
-                        const linked = inventoryItems.find(
-                          (inv) => inv.id === item.inventoryItemId
-                        );
-                        if (!linked) return null;
-                        return (
-                          <Text
-                            style={styles.inventoryBadge}
-                            testID={`inventory-badge-${item.id}`}
-                          >
-                            {linked.isPacked ? '📦 Packed' : '📦 Not packed'}
-                          </Text>
-                        );
-                      })()}
-                  </View>
-                </SwipeRow>
-                {rowErrors[item.id] && (
-                  <Text style={styles.rowError} testID={`row-error-${item.id}`}>
-                    {rowErrors[item.id]}
-                  </Text>
-                )}
-              </View>
-            ))}
+          {listStatus === 'ready' &&
+            SECTIONS.map(({ kind, title }) => {
+              const section = rows.filter((row) => row.kind === kind);
+              if (section.length === 0) return null;
+              return (
+                <View key={kind} style={styles.section}>
+                  <SectionLabel>{title}</SectionLabel>
+                  {section.map(renderRow)}
+                </View>
+              );
+            })}
         </View>
       </GlassCard>
 
       <Sheet
         visible={modalVisible}
         onClose={closeAddModal}
-        title="Add checklist item"
+        title="Add to your list"
         testID="planner-add-sheet"
         footer={
           <>
@@ -428,12 +478,30 @@ export default function PlannerScreen() {
           </>
         }
       >
+        <View style={styles.categoryGrid}>
+          {SECTIONS.map(({ kind, title }) => (
+            <Chip
+              key={kind}
+              label={title}
+              selected={modalKind === kind}
+              onPress={() => {
+                setModalKind(kind);
+                setModalCategory('other');
+              }}
+              testID={`modal-kind-${kind}`}
+            />
+          ))}
+        </View>
         <View style={styles.fieldGroup}>
-          <SectionLabel>What do you need to do?</SectionLabel>
+          <SectionLabel>
+            {modalKind === 'todo' ? 'What do you need to do?' : 'What do you need to bring?'}
+          </SectionLabel>
           <TextField
             value={modalLabel}
             onChangeText={setModalLabel}
-            placeholder="e.g. Charge laptop overnight"
+            placeholder={
+              modalKind === 'todo' ? 'e.g. Charge laptop overnight' : 'e.g. Laptop charger'
+            }
             autoFocus
             testID="modal-label-input"
           />
@@ -441,7 +509,7 @@ export default function PlannerScreen() {
         <View style={styles.fieldGroup}>
           <SectionLabel>Category</SectionLabel>
           <View style={styles.categoryGrid}>
-            {CHECKLIST_CATEGORIES.map((cat) => (
+            {CATEGORIES[modalKind].map((cat) => (
               <Chip
                 key={cat.value}
                 label={cat.label}
@@ -535,6 +603,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   checklistSection: {
+    gap: spacing.md,
+  },
+  section: {
     gap: 2,
   },
   checklistRow: {
@@ -580,9 +651,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.navIconActive,
   },
-  inventoryBadge: {
-    fontSize: 12,
+  quantity: {
+    fontSize: 13,
     color: colors.textSecondary,
+  },
+  rowIcon: {
+    fontSize: 16,
   },
   rowError: {
     fontSize: 12,
